@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RARITY_INFO, type Rarity } from '../data/rarity';
-import { CLASSES, NATION_INFO, type Nation, type TankClass } from '../data/tanks';
-import { cloneTemplate, getTemplate } from './models';
+import { NATION_INFO, type Nation, type TankClass } from '../data/tanks';
+import { MODEL_KEYS, cloneTemplate, getTemplate, type ModelKey } from './models';
 
 export interface TankDims {
   /** Hull length (z), width (x), height (y). */
@@ -18,7 +18,7 @@ export interface TankDims {
   radius: number;
 }
 
-export const DIMS: Record<TankClass, TankDims> = {
+export const DIMS: Record<ModelKey, TankDims> = {
   heavy: { L: 7.0, W: 3.8, H: 1.7, tL: 3.4, tW: 3.0, tH: 1.3, tZ: -0.3, barrel: 4.6, barrelR: 0.2, radius: 3.3 },
   mobile: { L: 5.6, W: 3.1, H: 1.15, tL: 2.4, tW: 2.2, tH: 0.9, tZ: -0.2, barrel: 3.4, barrelR: 0.13, radius: 2.7 },
   sniper: { L: 6.6, W: 3.3, H: 1.25, tL: 2.6, tW: 2.4, tH: 0.95, tZ: -0.8, barrel: 6.2, barrelR: 0.14, radius: 3.0 },
@@ -48,7 +48,7 @@ export interface TankModel {
 
 /** After the GLB models load, size the hitboxes to match them. */
 export function applyModelDims(): void {
-  for (const cls of CLASSES) {
+  for (const cls of MODEL_KEYS) {
     const t = getTemplate(cls);
     if (!t) continue;
     const m = t.measure;
@@ -117,7 +117,7 @@ function shieldDome(d: TankDims): THREE.Mesh {
 }
 
 /** Builds a tank from the CC0 GLB model, painted in the nation's colors. */
-function buildGlbModel(nation: Nation, cls: TankClass, rarity: Rarity): TankModel | null {
+function buildGlbModel(nation: Nation, cls: ModelKey, rarity: Rarity): TankModel | null {
   const inst = cloneTemplate(cls);
   if (!inst) return null;
   const d = DIMS[cls];
@@ -227,12 +227,35 @@ function slope(w: number, len: number, angle: number, mat: THREE.Material, y: nu
   return m;
 }
 
+/** Which mesh each game class uses, and how much it is scaled (super heavies are a bigger heavy). */
+export const MODEL_OF: Record<TankClass, { key: ModelKey; scale: number }> = {
+  superheavy: { key: 'heavy', scale: 1.15 },
+  heavy: { key: 'heavy', scale: 1 },
+  medium: { key: 'sniper', scale: 1 },
+  light: { key: 'mobile', scale: 1 },
+  artillery: { key: 'artillery', scale: 1 },
+};
+
+/** Hitbox / layout dimensions of a game class (scaled copy of its mesh's dims). */
+export function dimsFor(cls: TankClass): TankDims {
+  const { key, scale } = MODEL_OF[cls];
+  const d = DIMS[key];
+  if (scale === 1) return d;
+  return {
+    L: d.L * scale, W: d.W * scale, H: d.H * scale, tL: d.tL * scale, tW: d.tW * scale, tH: d.tH * scale,
+    tZ: d.tZ * scale, barrel: d.barrel * scale, barrelR: d.barrelR * scale, radius: d.radius * scale,
+  };
+}
+
 export function buildTankModel(nation: Nation, cls: TankClass, rarity: Rarity): TankModel {
-  return buildGlbModel(nation, cls, rarity) ?? buildBoxModel(nation, cls, rarity);
+  const { key, scale } = MODEL_OF[cls];
+  const m = buildGlbModel(nation, key, rarity) ?? buildBoxModel(nation, key, rarity);
+  if (scale !== 1) m.root.scale.setScalar(scale);
+  return m;
 }
 
 /** Fallback tank made of boxes (used if the GLB models can't load). */
-function buildBoxModel(nation: Nation, cls: TankClass, rarity: Rarity): TankModel {
+function buildBoxModel(nation: Nation, cls: ModelKey, rarity: Rarity): TankModel {
   const d = DIMS[cls];
   const [bodyColor, accent] = NATION_INFO[nation].colors;
   const paint = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.6, metalness: 0.12 });

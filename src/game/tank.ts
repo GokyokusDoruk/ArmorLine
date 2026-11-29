@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Rarity } from '../data/rarity';
-import { TANK_NAMES, type Nation, type TankClass, type TankStats } from '../data/tanks';
-import { DIMS, buildTankModel, setDestroyedLook, type TankDims, type TankModel } from './tankModel';
+import { tankName, type Nation, type TankClass, type TankStats } from '../data/tanks';
+import { dimsFor, buildTankModel, setDestroyedLook, type TankDims, type TankModel } from './tankModel';
 import { heightAt, rayBox, resolveRect, type Rect } from './world';
-import { SHIELD_RECHARGE } from '../data/parts';
+import { SHIELD_RECHARGE } from '../data/items';
 
 /** Hitting a wall slower than this does no damage (units/s). */
 export const WALL_SAFE_SPEED = 5;
@@ -14,6 +14,8 @@ export interface TankSpec {
   nation: Nation;
   cls: TankClass;
   rarity: Rarity;
+  /** 1..50 */
+  level: number;
   stats: TankStats;
   team: 0 | 1;
   isPlayer?: boolean;
@@ -150,12 +152,12 @@ export class Tank {
   constructor(spec: TankSpec) {
     this.spec = spec;
     this.stats = spec.stats;
-    this.dims = DIMS[spec.cls];
+    this.dims = dimsFor(spec.cls);
     this.model = buildTankModel(spec.nation, spec.cls, spec.rarity);
     this.model.root.rotation.order = 'YXZ';
     this.hp = spec.stats.hp;
     this.ammo = spec.stats.magazine;
-    this.modelName = TANK_NAMES[spec.nation][spec.cls];
+    this.modelName = tankName(spec.nation, spec.cls, spec.level);
   }
 
   get forward(): THREE.Vector3 {

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
-import { RARITIES, RARITY_INFO, rarityChances, rarityCss, rarityIndex, type Rarity } from '../data/rarity';
-import { CLASSES, CLASS_INFO, MAX_LEVEL, NATIONS, NATION_INFO, TANK_NAMES, WEAPONS, WEAPON_INFO, type Nation, type TankClass, type TankStats, type WeaponId } from '../data/tanks';
-import { OPTIC_ERROR, SLOTS, SLOT_INFO, partEffects, partName, type Part, type Slot } from '../data/parts';
+import { RARITIES, RARITY_INFO, rarityCss, rarityIndex, type Rarity } from '../data/rarity';
 import {
-  equipPart, grantStarterTanks, loadProfile, partOwner, resetProfile, saveProfile, selectedTank,
-  sellPart, sellValue, tankLevel, tankStats, tankWeapon, unequipSlot, upgradeTank, upgradeTotal, type OwnedTank, type Profile,
+  CLASSES, CLASS_INFO, MAX_TIER, NATIONS, NATION_INFO, tankName, type Nation, type TankClass, type TankStats,
+} from '../data/tanks';
+import { OPTIC_ERROR, SLOTS, SLOT_INFO, itemEffects, itemName, type Item, type Slot } from '../data/items';
+import {
+  GARAGE_SIZE, MERGE_COUNT, canEquip, cooldownLeft, depotTanks, equipItem, itemMergeGroups, itemOwner, itemSellValue,
+  loadProfile, looseItems, mergeItems, mergeTanks, resetProfile, saveProfile, selectedTank, sellItem, sellTank,
+  setGarageSlot, startCooldown, tankById, tankItems, tankMergeGroups, tankSellValue, tankStats, unequipSlot, unlockCost,
+  unlockNext, unlockedLevel, type OwnedTank, type Profile,
 } from '../meta/profile';
-import { applyReward, rollRewards, COINS_PER_ASSIST, COINS_PER_DAMAGE, COINS_PER_KILL, DROP_CHANCE, type BattleReward } from '../meta/rewards';
+import { DROP_CHANCE, WIN_MULT, COIN_RATE, applyReward, rollRewards, type BattleReward } from '../meta/rewards';
 import { buyOffer, msUntilRefresh, shopOffers } from '../meta/shop';
 import { Battle, type BattleResult } from '../game/battle';
 import { scoreboardHtml } from '../game/scoreboard';
@@ -16,7 +20,7 @@ import { GaragePreview } from './preview';
 import { loadTankModels } from '../game/models';
 import { applyModelDims } from '../game/tankModel';
 
-type Screen = 'nation' | 'garage' | 'battle';
+type Screen = 'garage' | 'battle';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -26,18 +30,29 @@ function rarityBadge(r: Rarity): string {
 
 /** Tank photos, bundled by Vite with content-hashed file names (safe to cache forever). */
 const TANK_IMAGES = import.meta.glob<string>('../assets/tanks/*.jpg', { eager: true, query: '?url', import: 'default' });
+const PHOTO_OF: Record<TankClass, string> = { superheavy: 'heavy', heavy: 'heavy', medium: 'sniper', light: 'mobile', artillery: 'artillery' };
 
 function tankImg(n: Nation, c: TankClass): string {
-  return TANK_IMAGES[`../assets/tanks/${n}-${c}.jpg`] ?? '';
+  return TANK_IMAGES[`../assets/tanks/${n}-${PHOTO_OF[c]}.jpg`] ?? '';
 }
-
-const WEAPON_ICON: Record<WeaponId, string> = { heavy: '🔨', standard: '🎯', rapid: '⚡', clip: '🔁' };
-const WEAPON_SHORT: Record<WeaponId, string> = { heavy: 'Ağır', standard: 'Standart', rapid: 'Hızlı', clip: 'Şarjör' };
 
 type GarageTab = 'tanks' | 'equip' | 'stats';
 
 function coins(n: number): string {
   return `<span class="coin">◈</span> ${Math.floor(n).toLocaleString('tr-TR')}`;
+}
+
+function xpText(n: number): string {
+  return `<span class="xp">XP</span> ${Math.floor(n).toLocaleString('tr-TR')}`;
+}
+
+function mmss(ms: number): string {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function tankTitle(t: { nation: Nation; cls: TankClass; level: number }): string {
+  return `${NATION_INFO[t.nation].flag} ${tankName(t.nation, t.cls, t.level)}`;
 }
 
 export class App {
@@ -47,15 +62,18 @@ export class App {
   private preview: GaragePreview;
   private clock = new THREE.Clock();
   private modal: HTMLDivElement | null = null;
-  private shopTimer = 0;
+  private tick = 0;
   private quality: 'high' | 'low';
-  private tankFilter: Nation | 'all' = 'all';
   /** Mobile garage bottom-sheet tab (desktop shows every section). */
   private garageTab: GarageTab = 'tanks';
+  private treeNation: Nation = 'ussr';
   private teamSize: TeamSize = (Number(localStorage.getItem('armorline.mode')) as TeamSize) || 4;
+  /** Tank that entered the current battle (gets the cooldown and the rewards). */
+  private playing: OwnedTank | null = null;
 
   constructor(private renderer: THREE.WebGLRenderer, private ui: HTMLElement) {
     this.profile = loadProfile();
+    this.save();
     this.preview = new GaragePreview(renderer);
     const saved = localStorage.getItem('armorline.quality') as 'high' | 'low' | null;
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -67,8 +85,7 @@ export class App {
     void loadTankModels().then(() => {
       applyModelDims();
       this.preview.reset();
-      if (this.profile.tanks.length === 0) this.showNation();
-      else this.showGarage();
+      this.showGarage();
     });
     renderer.setAnimationLoop(() => this.loop());
     if (import.meta.env.DEV) (window as unknown as { __app: App }).__app = this;
@@ -88,54 +105,32 @@ export class App {
     const dt = this.clock.getDelta();
     if (this.screen === 'battle' && this.battle) {
       this.battle.frame(dt);
-    } else {
-      this.preview.frame(dt);
-      this.shopTimer -= dt;
-      if (this.shopTimer <= 0) {
-        this.shopTimer = 1;
-        const el = document.querySelector('.shop-timer');
-        if (el) {
-          const ms = msUntilRefresh();
-          const s = Math.ceil(ms / 1000);
-          el.textContent = `Yenilenme: ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-          if (s >= 299 && this.modal?.dataset.kind === 'shop') this.openShop();
-        }
-      }
+      return;
+    }
+    this.preview.frame(dt);
+    this.tick -= dt;
+    if (this.tick > 0) return;
+    this.tick = 1;
+    // Shop countdown (and re-open when the window rolls over).
+    const el = document.querySelector('.shop-timer');
+    if (el) {
+      const ms = msUntilRefresh();
+      el.textContent = `Yenilenme: ${mmss(ms)}`;
+      if (ms > 15 * 60 * 1000 - 1500 && this.modal?.dataset.kind === 'shop') this.openShop();
+    }
+    // Tank cooldowns in the garage.
+    if (this.screen === 'garage') {
+      document.querySelectorAll<HTMLElement>('[data-cd]').forEach((c) => {
+        const t = tankById(this.profile, c.dataset.cd);
+        const left = t ? cooldownLeft(t) : 0;
+        c.textContent = left > 0 ? `⏳ ${mmss(left)}` : '';
+      });
+      this.updateBattleButton();
     }
   }
 
   private save(): void {
     saveProfile(this.profile);
-  }
-
-  // ------------------------------------------------------------ nation pick
-
-  private showNation(): void {
-    this.screen = 'nation';
-    this.preview.show('ussr', 'heavy', 'common', '#33aaff');
-    this.ui.innerHTML = `
-      <div class="screen nation-screen">
-        <div class="logo">ARMOR<span>LINE</span></div>
-        <p class="sub">Başlangıç ülkeni seç. O ülkenin 4 tankını (Common) alırsın.</p>
-        <div class="nation-list">
-          ${NATIONS.map((n) => `
-            <button class="nation-card" data-n="${n}">
-              <div class="nimgs">${CLASSES.map((c) => `<img src="${tankImg(n, c)}" alt="${TANK_NAMES[n][c]}" loading="lazy">`).join('')}</div>
-              <div class="nflag">${NATION_INFO[n].flag}</div>
-              <div class="nname">${NATION_INFO[n].name}</div>
-              <div class="ntraits">${NATION_INFO[n].traits.map((t) => `<span>${t}</span>`).join('')}</div>
-              <div class="ntanks">${CLASSES.map((c) => TANK_NAMES[n][c]).join(' · ')}</div>
-            </button>`).join('')}
-        </div>
-      </div>`;
-    this.ui.querySelectorAll<HTMLButtonElement>('.nation-card').forEach((b) =>
-      b.addEventListener('click', () => {
-        sfx.click();
-        grantStarterTanks(this.profile, b.dataset.n as Nation);
-        this.save();
-        this.showGarage();
-      }),
-    );
   }
 
   // ------------------------------------------------------------ garage
@@ -147,23 +142,18 @@ export class App {
     const t = selectedTank(p)!;
     const st = tankStats(p, t);
     this.preview.show(t.nation, t.cls, t.rarity, RARITY_INFO[t.rarity].color);
-
-    // Owned tanks grouped by nation (filter chips pick one nation or all).
-    const byNation = NATIONS.map((n) => ({
-      n,
-      tanks: p.tanks
-        .filter((x) => x.nation === n)
-        .sort((a, b) => CLASSES.indexOf(a.cls) - CLASSES.indexOf(b.cls) || rarityIndex(b.rarity) - rarityIndex(a.rarity)),
-    })).filter((g) => g.tanks.length > 0);
-    if (this.tankFilter !== 'all' && !byNation.some((g) => g.n === this.tankFilter)) this.tankFilter = 'all';
-    const shown = byNation.filter((g) => this.tankFilter === 'all' || g.n === this.tankFilter);
-    const tankCard = (x: OwnedTank) => `
-              <button class="tank-card ${x.id === t.id ? 'sel' : ''}" data-t="${x.id}" style="--rc:${rarityCss(x.rarity)}">
-                <img class="tc-img" src="${tankImg(x.nation, x.cls)}" alt="" loading="lazy">
-                <span class="tc-name">${TANK_NAMES[x.nation][x.cls]}</span>
-                <span class="tc-cls">${CLASS_INFO[x.cls].short} · Sv.${tankLevel(x)}</span>
-              </button>`;
     const winRate = p.stats.battles ? Math.round((p.stats.wins / p.stats.battles) * 100) : 0;
+
+    const garageCard = (slot: number) => {
+      const x = tankById(p, p.garage[slot]);
+      if (!x) return `<button class="tank-card gcard empty" data-gs="${slot}"><span class="tc-name">Boş slot</span><span class="tc-cls">Depodan tank koy</span></button>`;
+      return `<button class="tank-card gcard ${slot === p.selectedSlot ? 'sel' : ''}" data-gs="${slot}" style="--rc:${rarityCss(x.rarity)}">
+        <img class="tc-img" src="${tankImg(x.nation, x.cls)}" alt="" loading="lazy">
+        <span class="tc-name">${NATION_INFO[x.nation].flag} ${tankName(x.nation, x.cls, x.level)}</span>
+        <span class="tc-cls">${CLASS_INFO[x.cls].short} · Sv.${x.level}</span>
+        <span class="tc-cd" data-cd="${x.id}"></span>
+      </button>`;
+    };
 
     this.ui.innerHTML = `
       <div class="screen garage">
@@ -175,33 +165,22 @@ export class App {
         </header>
 
         <div class="tank-title">
-          <img class="tphoto" src="${tankImg(t.nation, t.cls)}" alt="${TANK_NAMES[t.nation][t.cls]}" style="--rc:${rarityCss(t.rarity)}">
-          <div class="tname">${NATION_INFO[t.nation].flag} ${TANK_NAMES[t.nation][t.cls]}</div>
+          <img class="tphoto" src="${tankImg(t.nation, t.cls)}" alt="" style="--rc:${rarityCss(t.rarity)}">
+          <div class="tname">${tankTitle(t)}</div>
           <div class="tmeta">${rarityBadge(t.rarity)} <span class="cls">${CLASS_INFO[t.cls].name}</span> <span class="nat">${NATION_INFO[t.nation].name}</span></div>
           <div class="trole">${CLASS_INFO[t.cls].role}</div>
-          <div class="tlevel">Seviye <b>${tankLevel(t)}</b><small>/${MAX_LEVEL}</small></div>
+          <div class="tlevel">Seviye <b>${t.level}</b><small>/${MAX_TIER}</small> · ${xpText(p.xp[t.nation])} <small>${NATION_INFO[t.nation].name}</small></div>
         </div>
 
         <div class="garage-bottom gtab-${this.garageTab}">
           <div class="gtabs" role="tablist">
-            <button class="gtab ${this.garageTab === 'tanks' ? 'on' : ''}" data-gt="tanks" role="tab">🚜 Tanklar</button>
+            <button class="gtab ${this.garageTab === 'tanks' ? 'on' : ''}" data-gt="tanks" role="tab">🚜 Garaj</button>
             <button class="gtab ${this.garageTab === 'equip' ? 'on' : ''}" data-gt="equip" role="tab">🔧 Donanım</button>
             <button class="gtab ${this.garageTab === 'stats' ? 'on' : ''}" data-gt="stats" role="tab">📊 Özellikler</button>
           </div>
           <div class="gsec gsec-equip">
           <div class="slots">
             ${SLOTS.map((s) => this.slotHtml(t, s)).join('')}
-          </div>
-          <div class="weapon-row">
-            ${WEAPONS.map((w) => `<button class="wchip ${tankWeapon(t) === w ? 'on' : ''}" data-w="${w}" title="${WEAPON_INFO[w].name}: ${WEAPON_INFO[w].desc}">${WEAPON_ICON[w]} ${WEAPON_SHORT[w]}</button>`).join('')}
-          </div>
-          <div class="upgrade-row">
-            ${[1, 10, 100].map((n) => {
-              const u = upgradeTotal(t, n);
-              return u.steps === 0
-                ? ''
-                : `<button class="ui-btn ${p.coins >= u.cost ? 'primary' : ''}" data-up="${n}" ${p.coins >= u.cost ? '' : 'disabled'}>+${u.steps} Sv. ${coins(u.cost)}</button>`;
-            }).join('') || '<span class="hint">Maksimum seviye!</span>'}
           </div>
           </div>
           <div class="gsec gsec-stats">
@@ -211,20 +190,17 @@ export class App {
           </details>
           </div>
           <div class="gsec gsec-tanks">
-          <div class="nation-chips">
-            <button class="chip ${this.tankFilter === 'all' ? 'on' : ''}" data-nf="all">Tümü <small>${p.tanks.length}</small></button>
-            ${byNation.map((g) => `<button class="chip ${this.tankFilter === g.n ? 'on' : ''}" data-nf="${g.n}">${NATION_INFO[g.n].flag} ${NATION_INFO[g.n].name} <small>${g.tanks.length}</small></button>`).join('')}
+          <div class="tank-row gslots">
+            ${Array.from({ length: GARAGE_SIZE }, (_, i) => garageCard(i)).join('')}
           </div>
-          <div class="tank-row">
-            ${shown.map((g) => `
-              <div class="tgroup">
-                <div class="tglabel">${NATION_INFO[g.n].flag} ${NATION_INFO[g.n].name}</div>
-                <div class="tgcards">${g.tanks.map(tankCard).join('')}</div>
-              </div>`).join('')}
+          <div class="actions actions3">
+            <button class="ui-btn" data-a="swap">🔄 Tank değiştir</button>
+            <button class="ui-btn" data-a="depot">📦 Depo <small>${depotTanks(p).length}</small></button>
+            <button class="ui-btn" data-a="tree">🌳 Ağaç</button>
           </div>
           </div>
           <div class="actions">
-            <button class="ui-btn" data-a="parts">🧩 Parçalar <small>${p.parts.length}</small></button>
+            <button class="ui-btn" data-a="parts">🧩 Parçalar <small>${looseItems(p).length}</small></button>
             <button class="ui-btn" data-a="shop">🛒 Mağaza</button>
             <button class="ui-btn" data-a="help">❔</button>
           </div>
@@ -235,42 +211,24 @@ export class App {
         </div>
       </div>`;
 
-    this.ui.querySelectorAll<HTMLButtonElement>('.tank-card').forEach((b) =>
+    this.ui.querySelectorAll<HTMLButtonElement>('[data-gs]').forEach((b) =>
       b.addEventListener('click', () => {
         sfx.click();
-        p.selectedTankId = b.dataset.t!;
+        const slot = Number(b.dataset.gs);
+        if (!tankById(p, p.garage[slot])) {
+          this.openDepot(slot);
+          return;
+        }
+        p.selectedSlot = slot;
         this.save();
         this.showGarage();
-      }),
-    );
-    this.ui.querySelectorAll<HTMLButtonElement>('[data-nf]').forEach((b) =>
-      b.addEventListener('click', () => {
-        sfx.click();
-        this.tankFilter = b.dataset.nf as Nation | 'all';
-        this.showGarage();
+        this.openTankDetail(slot);
       }),
     );
     this.ui.querySelectorAll<HTMLButtonElement>('.slot').forEach((b) =>
       b.addEventListener('click', () => {
         sfx.click();
-        this.openPartPicker(t, b.dataset.s as Slot);
-      }),
-    );
-    this.ui.querySelectorAll<HTMLButtonElement>('[data-w]').forEach((b) =>
-      b.addEventListener('click', () => {
-        sfx.click();
-        t.weapon = b.dataset.w as WeaponId;
-        this.save();
-        this.showGarage();
-      }),
-    );
-    this.ui.querySelectorAll<HTMLButtonElement>('[data-up]').forEach((b) =>
-      b.addEventListener('click', () => {
-        if (upgradeTank(p, t, Number(b.dataset.up))) {
-          sfx.reward();
-          this.save();
-          this.showGarage();
-        }
+        this.openItemPicker(t, b.dataset.s as Slot);
       }),
     );
     this.ui.querySelectorAll<HTMLButtonElement>('[data-gt]').forEach((b) =>
@@ -289,10 +247,24 @@ export class App {
       }),
     );
     this.on('[data-a=battle]', () => this.startBattle());
+    this.on('[data-a=swap]', () => this.openDepot(p.selectedSlot));
+    this.on('[data-a=depot]', () => this.openDepot());
+    this.on('[data-a=tree]', () => this.openTree(t.nation));
     this.on('[data-a=shop]', () => this.openShop());
     this.on('[data-a=parts]', () => this.openInventory());
     this.on('[data-a=settings]', () => this.openSettings());
     this.on('[data-a=help]', () => this.openHelp());
+    this.tick = 0;
+  }
+
+  /** Battle button shows the selected tank's cooldown. */
+  private updateBattleButton(): void {
+    const b = this.ui.querySelector<HTMLButtonElement>('[data-a=battle]');
+    const t = selectedTank(this.profile);
+    if (!b || !t) return;
+    const left = cooldownLeft(t);
+    b.disabled = left > 0;
+    b.innerHTML = left > 0 ? `TANK DİNLENİYOR <small>${mmss(left)}</small>` : `SAVAŞA GİR <small>${this.teamSize}v${this.teamSize}</small>`;
   }
 
   private on(sel: string, fn: () => void, root: ParentNode = this.ui): void {
@@ -304,12 +276,12 @@ export class App {
 
   private slotHtml(t: OwnedTank, s: Slot): string {
     const id = t.equipped[s];
-    const part = id ? this.profile.parts.find((x) => x.id === id) : undefined;
+    const it = id ? this.profile.items.find((x) => x.id === id) : undefined;
     const info = SLOT_INFO[s];
-    if (!part) {
+    if (!it) {
       return `<button class="slot empty" data-s="${s}"><span class="sicon">${info.icon}</span><span class="sname">${info.name}</span><span class="sr">Boş</span></button>`;
     }
-    return `<button class="slot" data-s="${s}" style="--rc:${rarityCss(part.rarity)}"><span class="sicon">${info.icon}</span><span class="sname">${info.name}</span><span class="sr">${RARITY_INFO[part.rarity].name}</span></button>`;
+    return `<button class="slot" data-s="${s}" style="--rc:${rarityCss(it.rarity)}" title="${esc(itemName(it))}"><span class="sicon">${info.icon}</span><span class="sname">${info.name}</span><span class="sr">${RARITY_INFO[it.rarity].name}</span></button>`;
   }
 
   private statsHtml(s: TankStats): string {
@@ -317,24 +289,25 @@ export class App {
       `<div class="srow"><span>${label}</span><div class="sbar"><div style="width:${Math.max(4, Math.min(100, pct))}%"></div></div><b>${val}</b></div>`;
     const dpm = (s.damage * 60 * s.magazine) / (s.reload + s.clipInterval * (s.magazine - 1));
     return `<div class="stats">
-      ${row('Can', Math.round(s.hp).toString(), (s.hp / 3500) * 100)}
-      ${row('Hasar', Math.round(s.damage).toString(), (s.damage / 900) * 100)}
-      ${row('Delicilik', Math.round(s.pen) + ' mm', (s.pen / 400) * 100)}
-      ${row(s.magazine > 1 ? `Şarjör (${s.magazine})` : 'Dolum', s.reload.toFixed(1) + ' s', (1 - s.reload / 32) * 100)}
-      ${row('Dakika hasarı', Math.round(dpm).toString(), (dpm / 5000) * 100)}
-      ${row('Gövde zırhı', `${Math.round(s.hullArmor.front)}/${Math.round(s.hullArmor.side)}/${Math.round(s.hullArmor.rear)}`, (s.hullArmor.front / 300) * 100)}
-      ${row('Taret zırhı', `${Math.round(s.turretArmor.front)}/${Math.round(s.turretArmor.side)}/${Math.round(s.turretArmor.rear)}`, (s.turretArmor.front / 350) * 100)}
+      ${row('Can', Math.round(s.hp).toString(), (s.hp / 8000) * 100)}
+      ${row('Hasar', Math.round(s.damage).toString(), (s.damage / 2500) * 100)}
+      ${row('Delicilik', Math.round(s.pen) + ' mm', (s.pen / 800) * 100)}
+      ${row(s.magazine > 1 ? `Şarjör (${s.magazine})` : 'Dolum', s.reload.toFixed(1) + ' s', (1 - s.reload / 40) * 100)}
+      ${row('Dakika hasarı', Math.round(dpm).toString(), (dpm / 12000) * 100)}
+      ${row('Gövde zırhı', `${Math.round(s.hullArmor.front)}/${Math.round(s.hullArmor.side)}/${Math.round(s.hullArmor.rear)}`, (s.hullArmor.front / 900) * 100)}
+      ${row('Taret zırhı', `${Math.round(s.turretArmor.front)}/${Math.round(s.turretArmor.side)}/${Math.round(s.turretArmor.rear)}`, (s.turretArmor.front / 1000) * 100)}
+      ${row('Ağırlık', s.tons.toFixed(1) + ' t', (s.tons / 180) * 100)}
+      ${row('Hız', (s.speed * 3.6).toFixed(0) + ' km/s', (s.speed / 40) * 100)}
+      ${row('Dönüş', Math.round(s.hullTraverse) + '°/s', (s.hullTraverse / 200) * 100)}
+      ${row('Taret dönüşü', Math.round(s.turretTraverse) + '°/s', (s.turretTraverse / 180) * 100)}
+      ${row('Görüş', Math.round(s.view) + ' m', (s.view / 160) * 100)}
       ${row('Sektirme', Math.round(s.ricochet * 100) + '%', s.ricochet * 100)}
-      ${row('Hız', (s.speed * 3.6).toFixed(0) + ' km/s', (s.speed / 32) * 100)}
-      ${row('Dönüş', Math.round(s.hullTraverse) + '°/s', (s.hullTraverse / 160) * 100)}
-      ${row('Taret dönüşü', Math.round(s.turretTraverse) + '°/s', (s.turretTraverse / 140) * 100)}
-      ${row('Görüş', Math.round(s.view) + ' m', (s.view / 130) * 100)}
       ${row('İsabet', (s.dispersion * 100).toFixed(2), (1 - s.dispersion / 0.05) * 100)}
       ${row('Nişan süresi', s.aimTime.toFixed(1) + ' s', (1 - s.aimTime / 5) * 100)}
       ${row('Top eğilmesi', '-' + s.gunDepression.toFixed(0) + '°', (s.gunDepression / 15) * 100)}
       ${row('Zoom', '×' + s.zoom.toFixed(1), (s.zoom / 6) * 100)}
       ${row('Delme tahmini', s.opticLevel >= 8 ? 'Kusursuz' : '±%' + Math.round(OPTIC_ERROR[s.opticLevel] * 100), (s.opticLevel / 8) * 100)}
-      ${row('Ram gücü', '×' + s.ramPower.toFixed(2), (s.ramPower * s.mass / 3) * 100)}
+      ${row('Ram gücü', '×' + s.ramPower.toFixed(2), (s.ramPower * s.mass / 6) * 100)}
     </div>`;
   }
 
@@ -363,78 +336,253 @@ export class App {
     this.modal = null;
   }
 
-  private partCard(part: Part, extra: string): string {
-    const owner = partOwner(this.profile, part.id);
-    return `<div class="part-card" style="--rc:${rarityCss(part.rarity)}">
-      <div class="pc-head"><span class="pc-icon">${SLOT_INFO[part.slot].icon}</span>
-        <div><div class="pc-name">${esc(partName(part))}</div>${rarityBadge(part.rarity)}</div></div>
-      <ul class="pc-eff">${partEffects(part).map((e) => `<li>${e}</li>`).join('')}</ul>
-      ${owner ? `<div class="pc-owner">Takılı: ${TANK_NAMES[owner.nation][owner.cls]} (${RARITY_INFO[owner.rarity].name})</div>` : ''}
+  /** Buttons that need a second tap to confirm (sell, reset). */
+  private confirmTap(b: HTMLButtonElement, label: string): boolean {
+    if (b.dataset.confirm === '1') return true;
+    b.dataset.confirm = '1';
+    b.textContent = label;
+    return false;
+  }
+
+  private itemCard(it: Item, extra: string): string {
+    const owner = itemOwner(this.profile, it.id);
+    return `<div class="part-card" style="--rc:${rarityCss(it.rarity)}">
+      <div class="pc-head"><span class="pc-icon">${SLOT_INFO[it.slot].icon}</span>
+        <div><div class="pc-name">${esc(itemName(it))}</div>${rarityBadge(it.rarity)} <span class="pc-lv">Sv.${it.level}</span></div></div>
+      <ul class="pc-eff">${itemEffects(it).map((e) => `<li>${e}</li>`).join('')}</ul>
+      ${owner ? `<div class="pc-owner">Takılı: ${esc(tankName(owner.nation, owner.cls, owner.level))} (${RARITY_INFO[owner.rarity].name})</div>` : ''}
       <div class="pc-actions">${extra}</div>
     </div>`;
   }
 
-  private openPartPicker(t: OwnedTank, slot: Slot): void {
-    const p = this.profile;
-    const parts = p.parts
-      .filter((x) => x.slot === slot && x.nation === t.nation)
-      .sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity));
-    const current = t.equipped[slot];
-    const body = `
-      <p class="hint">${NATION_INFO[t.nation].name} tankına sadece ${NATION_INFO[t.nation].name} parçaları takılır.</p>
-      ${current ? `<button class="ui-btn danger wide" data-unequip>Parçayı çıkar</button>` : ''}
-      <div class="part-grid">
-        ${parts.length === 0 ? `<p class="empty-msg">Bu slot için ${NATION_INFO[t.nation].name} parçan yok. Savaş kazan ya da mağazaya bak.</p>` : ''}
-        ${parts.map((x) => this.partCard(x, x.id === current ? `<span class="equipped">✓ Takılı</span>` : `<button class="ui-btn primary" data-eq="${x.id}">Tak</button>`)).join('')}
-      </div>`;
-    const m = this.openModal('picker', `${SLOT_INFO[slot].icon} ${SLOT_INFO[slot].name}`, body);
-    m.querySelector('[data-unequip]')?.addEventListener('click', () => {
-      sfx.click();
-      unequipSlot(t, slot);
-      this.save();
-      this.showGarage();
-    });
-    m.querySelectorAll<HTMLButtonElement>('[data-eq]').forEach((b) =>
-      b.addEventListener('click', () => {
-        sfx.click();
-        const part = p.parts.find((x) => x.id === b.dataset.eq);
-        if (part) equipPart(p, t, part);
-        this.save();
-        this.showGarage();
-      }),
-    );
+  private tankCardHtml(x: OwnedTank, extra: string): string {
+    return `<div class="part-card tank-offer" style="--rc:${rarityCss(x.rarity)}">
+      <img class="drop-img" src="${tankImg(x.nation, x.cls)}" alt="" loading="lazy">
+      <div class="pc-name">${tankTitle(x)}</div>
+      <div>${rarityBadge(x.rarity)} <span class="cls">${CLASS_INFO[x.cls].name}</span> <span class="pc-lv">Sv.${x.level}</span></div>
+      <div class="pc-owner">${tankItems(this.profile, x).length}/${SLOTS.length} eşya takılı</div>
+      <div class="pc-actions">${extra}</div>
+    </div>`;
   }
 
-  private openInventory(filter: Nation | 'all' = 'all'): void {
+  /** Big view of a garage tank: photo, equipped items, change tank. */
+  private openTankDetail(slot: number): void {
     const p = this.profile;
-    const parts = p.parts
+    const t = tankById(p, p.garage[slot]);
+    if (!t) return;
+    const left = cooldownLeft(t);
+    const body = `
+      <div class="tdetail" style="--rc:${rarityCss(t.rarity)}">
+        <img class="tdetail-img" src="${tankImg(t.nation, t.cls)}" alt="">
+        <div class="tdetail-meta">${rarityBadge(t.rarity)} <span class="cls">${CLASS_INFO[t.cls].name}</span> · Seviye <b>${t.level}</b> · ${NATION_INFO[t.nation].name}
+          ${left > 0 ? `<span class="tc-cd" data-cd="${t.id}">⏳ ${mmss(left)}</span>` : ''}</div>
+        <p class="hint">${CLASS_INFO[t.cls].role}</p>
+      </div>
+      <div class="titems">
+        ${SLOTS.map((s) => {
+          const id = t.equipped[s];
+          const it = id ? p.items.find((x) => x.id === id) : undefined;
+          return `<button class="titem" data-s="${s}" style="--rc:${it ? rarityCss(it.rarity) : 'var(--line)'}">
+            <span class="sicon">${SLOT_INFO[s].icon}</span>
+            <span class="titem-txt"><b>${SLOT_INFO[s].name}</b><small>${it ? esc(itemName(it)) + ' · ' + RARITY_INFO[it.rarity].name : 'Boş'}</small></span>
+          </button>`;
+        }).join('')}
+      </div>
+      <button class="ui-btn primary wide" data-swap>🔄 Tank değiştir</button>`;
+    const m = this.openModal('tank', tankTitle(t), body);
+    m.querySelectorAll<HTMLButtonElement>('.titem').forEach((b) =>
+      b.addEventListener('click', () => {
+        sfx.click();
+        this.openItemPicker(t, b.dataset.s as Slot, () => this.openTankDetail(slot));
+      }),
+    );
+    this.on('[data-swap]', () => this.openDepot(slot), m);
+  }
+
+  /** Depot: every tank not in the garage. With `targetSlot`, picking a tank puts it in that garage slot. */
+  private openDepot(targetSlot?: number, filter: Nation | 'all' = 'all'): void {
+    const p = this.profile;
+    const list = depotTanks(p)
       .filter((x) => filter === 'all' || x.nation === filter)
-      .sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
+      .sort((a, b) => NATIONS.indexOf(a.nation) - NATIONS.indexOf(b.nation) || CLASSES.indexOf(a.cls) - CLASSES.indexOf(b.cls) || b.level - a.level || rarityIndex(b.rarity) - rarityIndex(a.rarity));
+    const merges = tankMergeGroups(p);
+    const title = targetSlot === undefined ? '📦 Depo' : `🔄 Slot ${targetSlot + 1} için tank seç`;
     const body = `
       <div class="filters">
         <button class="chip ${filter === 'all' ? 'on' : ''}" data-f="all">Tümü</button>
         ${NATIONS.map((n) => `<button class="chip ${filter === n ? 'on' : ''}" data-f="${n}">${NATION_INFO[n].flag} ${NATION_INFO[n].name}</button>`).join('')}
       </div>
+      ${merges.map((g) => `<div class="merge-bar">5 × ${tankTitle(g[0])} ${rarityBadge(g[0].rarity)}
+        <button class="ui-btn primary" data-merge="${g[0].id}">Birleştir → ${rarityBadge(RARITIES[rarityIndex(g[0].rarity) + 1])}</button></div>`).join('')}
       <div class="part-grid">
-        ${parts.length === 0 ? '<p class="empty-msg">Henüz parçan yok. Savaşlarda düşer ya da mağazadan alınır.</p>' : ''}
-        ${parts.map((x) => this.partCard(x, `<button class="ui-btn" data-sell="${x.id}">Sat ${coins(sellValue(x.rarity))}</button>`)).join('')}
+        ${list.length === 0 ? '<p class="empty-msg">Depoda tank yok. Teknoloji ağacından yeni tank aç ya da savaşlarda kazan.</p>' : ''}
+        ${list.map((x) => this.tankCardHtml(x, `${targetSlot !== undefined ? `<button class="ui-btn primary" data-put="${x.id}">Garaja koy</button>` : ''}
+          <button class="ui-btn" data-sell="${x.id}">Sat ${coins(tankSellValue(x))}</button>`)).join('')}
+      </div>
+      <p class="hint">Aynı ülke, sınıf, seviye ve nadirlikte ${MERGE_COUNT} tank birleşip bir üst nadirlik olur. Satış mağaza fiyatının %25'idir; tankın eşyaları Parçalar'a döner.</p>`;
+    const m = this.openModal('depot', title, body);
+    m.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((b) =>
+      b.addEventListener('click', () => this.openDepot(targetSlot, b.dataset.f as Nation | 'all')),
+    );
+    m.querySelectorAll<HTMLButtonElement>('[data-put]').forEach((b) =>
+      b.addEventListener('click', () => {
+        sfx.click();
+        if (targetSlot !== undefined && setGarageSlot(p, targetSlot, b.dataset.put!)) {
+          p.selectedSlot = targetSlot;
+          this.save();
+          this.showGarage();
+        }
+      }),
+    );
+    m.querySelectorAll<HTMLButtonElement>('[data-sell]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!this.confirmTap(b, 'Emin misin?')) return;
+        sellTank(p, b.dataset.sell!);
+        sfx.reward();
+        this.save();
+        this.showGarage();
+        this.openDepot(targetSlot, filter);
+      }),
+    );
+    m.querySelectorAll<HTMLButtonElement>('[data-merge]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const sample = tankById(p, b.dataset.merge);
+        if (sample && mergeTanks(p, sample)) {
+          sfx.reward();
+          this.save();
+          this.showGarage();
+          this.openDepot(targetSlot, filter);
+        }
+      }),
+    );
+  }
+
+  /** Items that fit this slot of this tank (same nation and level), from the parts list or other tanks. */
+  private openItemPicker(t: OwnedTank, slot: Slot, back?: () => void): void {
+    const p = this.profile;
+    const fits = p.items
+      .filter((x) => x.slot === slot && canEquip(t, x))
+      .sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity));
+    const current = t.equipped[slot];
+    const body = `
+      <p class="hint">Bu tanka sadece ${NATION_INFO[t.nation].name} ve <b>Seviye ${t.level}</b> eşyaları takılır (her sınıfa uyar).</p>
+      ${current ? `<button class="ui-btn danger wide" data-unequip>Eşyayı çıkar (Parçalar'a döner)</button>` : ''}
+      <div class="part-grid">
+        ${fits.length === 0 ? `<p class="empty-msg">Bu slot için ${NATION_INFO[t.nation].name} Sv.${t.level} eşyan yok. Savaş kazan ya da mağazaya bak.</p>` : ''}
+        ${fits.map((x) => this.itemCard(x, x.id === current ? `<span class="equipped">✓ Takılı</span>` : `<button class="ui-btn primary" data-eq="${x.id}">Tak</button>`)).join('')}
       </div>`;
+    const m = this.openModal('picker', `${SLOT_INFO[slot].icon} ${SLOT_INFO[slot].name}`, body);
+    const done = () => {
+      this.save();
+      this.showGarage();
+      back?.();
+    };
+    m.querySelector('[data-unequip]')?.addEventListener('click', () => {
+      sfx.click();
+      unequipSlot(t, slot);
+      done();
+    });
+    m.querySelectorAll<HTMLButtonElement>('[data-eq]').forEach((b) =>
+      b.addEventListener('click', () => {
+        sfx.click();
+        const it = p.items.find((x) => x.id === b.dataset.eq);
+        if (it) equipItem(p, t, it);
+        done();
+      }),
+    );
+  }
+
+  /** Parts list: loose items can be sold or merged; equipped ones are shown for reference. */
+  private openInventory(filter: Nation | 'all' = 'all'): void {
+    const p = this.profile;
+    const loose = looseItems(p)
+      .filter((x) => filter === 'all' || x.nation === filter)
+      .sort((a, b) => b.level - a.level || rarityIndex(b.rarity) - rarityIndex(a.rarity) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
+    const merges = itemMergeGroups(p).filter((g) => filter === 'all' || g[0].nation === filter);
+    const body = `
+      <div class="filters">
+        <button class="chip ${filter === 'all' ? 'on' : ''}" data-f="all">Tümü</button>
+        ${NATIONS.map((n) => `<button class="chip ${filter === n ? 'on' : ''}" data-f="${n}">${NATION_INFO[n].flag} ${NATION_INFO[n].name}</button>`).join('')}
+      </div>
+      ${merges.map((g) => `<div class="merge-bar">5 × ${esc(itemName(g[0]))} Sv.${g[0].level} ${rarityBadge(g[0].rarity)}
+        <button class="ui-btn primary" data-merge="${g[0].id}">Birleştir → ${rarityBadge(RARITIES[rarityIndex(g[0].rarity) + 1])}</button></div>`).join('')}
+      <div class="part-grid">
+        ${loose.length === 0 ? '<p class="empty-msg">Takılı olmayan eşyan yok. Savaşlarda düşer, mağazadan alınır ya da tanktan çıkarılır.</p>' : ''}
+        ${loose.map((x) => this.itemCard(x, `<button class="ui-btn" data-sell="${x.id}">Sat ${coins(itemSellValue(x))}</button>`)).join('')}
+      </div>
+      <p class="hint">Burada tanklara takılı olmayan eşyalar var. Aynı ${MERGE_COUNT} eşya birleşip bir üst nadirlik olur. Satış mağaza fiyatının %25'idir.</p>`;
     const m = this.openModal('inventory', '🧩 Parçalar', body);
     m.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((b) =>
       b.addEventListener('click', () => this.openInventory(b.dataset.f as Nation | 'all')),
     );
     m.querySelectorAll<HTMLButtonElement>('[data-sell]').forEach((b) =>
       b.addEventListener('click', () => {
-        if (b.dataset.confirm !== '1') {
-          b.dataset.confirm = '1';
-          b.textContent = 'Emin misin?';
-          return;
-        }
-        sellPart(p, b.dataset.sell!);
+        if (!this.confirmTap(b, 'Emin misin?')) return;
+        sellItem(p, b.dataset.sell!);
         sfx.reward();
         this.save();
         this.showGarage();
         this.openInventory(filter);
+      }),
+    );
+    m.querySelectorAll<HTMLButtonElement>('[data-merge]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const sample = p.items.find((x) => x.id === b.dataset.merge);
+        if (sample && mergeItems(p, sample)) {
+          sfx.reward();
+          this.save();
+          this.showGarage();
+          this.openInventory(filter);
+        }
+      }),
+    );
+  }
+
+  /** Tech tree: 5 branches × 50 levels per nation, unlocked with that nation's XP. */
+  private openTree(nation: Nation = this.treeNation): void {
+    this.treeNation = nation;
+    const p = this.profile;
+    const owned = new Set(p.tanks.map((t) => `${t.nation}.${t.cls}.${t.level}`));
+    const branch = (c: TankClass) => {
+      const lv = unlockedLevel(p, nation, c);
+      const cost = lv < MAX_TIER ? unlockCost(lv) : 0;
+      const nodes = Array.from({ length: MAX_TIER }, (_, i) => {
+        const L = i + 1;
+        const cls = L <= lv ? (owned.has(`${nation}.${c}.${L}`) ? 'node own' : 'node open') : L === lv + 1 ? 'node next' : 'node';
+        return `<span class="${cls}${L % 10 === 1 ? ' mk' : ''}" title="${esc(tankName(nation, c, L))} · Sv.${L}">${L}</span>`;
+      }).join('');
+      return `<div class="branch">
+        <div class="branch-head">
+          <img class="branch-img" src="${tankImg(nation, c)}" alt="" loading="lazy">
+          <div><b>${CLASS_INFO[c].name}</b><small>${esc(tankName(nation, c, lv))} · Sv.${lv}/${MAX_TIER}</small></div>
+          ${lv < MAX_TIER
+            ? `<button class="ui-btn ${p.xp[nation] >= cost ? 'primary' : ''}" data-unlock="${c}" ${p.xp[nation] >= cost ? '' : 'disabled'}>Sv.${lv + 1} aç · ${xpText(cost)}</button>`
+            : '<span class="equipped">Tamamlandı</span>'}
+        </div>
+        <div class="nodes" data-scroll="${lv}">${nodes}</div>
+      </div>`;
+    };
+    const body = `
+      <div class="filters">
+        ${NATIONS.map((n) => `<button class="chip ${nation === n ? 'on' : ''}" data-f="${n}">${NATION_INFO[n].flag} ${NATION_INFO[n].name}</button>`).join('')}
+      </div>
+      <div class="tree-xp">${NATION_INFO[nation].name} XP kasası: <b>${xpText(p.xp[nation])}</b></div>
+      ${CLASSES.map(branch).join('')}
+      <p class="hint">XP, oynadığın tankın ülkesinin kasasına gider. Açtığın tank Common nadirlikte ve dandik eşyalarla depoya gelir. Model adı her 10 seviyede bir değişir (Mk.I–V).</p>`;
+    const m = this.openModal('tree', '🌳 Teknoloji ağacı', body);
+    m.querySelectorAll<HTMLElement>('.nodes').forEach((row) => {
+      const cur = row.children[Math.max(0, Number(row.dataset.scroll) - 3)] as HTMLElement | undefined;
+      if (cur) row.scrollLeft = cur.offsetLeft - row.offsetLeft;
+    });
+    m.querySelectorAll<HTMLButtonElement>('[data-f]').forEach((b) => b.addEventListener('click', () => this.openTree(b.dataset.f as Nation)));
+    m.querySelectorAll<HTMLButtonElement>('[data-unlock]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (unlockNext(p, nation, b.dataset.unlock as TankClass)) {
+          sfx.reward();
+          this.save();
+          this.showGarage();
+          this.openTree(nation);
+        }
       }),
     );
   }
@@ -442,24 +590,34 @@ export class App {
   private openShop(): void {
     const p = this.profile;
     const offers = shopOffers(p);
-    const chances = rarityChances();
+    this.save();
+    const buy = (i: number, price: number, sold: boolean) =>
+      sold ? '<span class="equipped">Satın alındı</span>' : `<button class="ui-btn primary" data-buy="${i}" ${p.coins < price ? 'disabled' : ''}>Al ${coins(price)}</button>`;
     const body = `
       <div class="shop-head"><span class="coins">${coins(p.coins)}</span><span class="shop-timer"></span></div>
       <div class="part-grid">
-        ${offers.map((o) => this.partCard(o.part, o.sold
-          ? '<span class="equipped">Satın alındı</span>'
-          : `<button class="ui-btn primary" data-buy="${o.index}" ${p.coins < o.price ? 'disabled' : ''}>Al ${coins(o.price)}</button>`)).join('')}
+        ${offers.map((o, i) => {
+          if (o.item) return this.itemCard(o.item, buy(i, o.price, o.sold));
+          const t = o.tank!;
+          return `<div class="part-card tank-offer" style="--rc:${rarityCss(t.rarity)}">
+            <div class="drop-kind">TANK</div>
+            <img class="drop-img" src="${tankImg(t.nation, t.cls)}" alt="" loading="lazy">
+            <div class="pc-name">${tankTitle(t)}</div>
+            <div>${rarityBadge(t.rarity)} <span class="cls">${CLASS_INFO[t.cls].name}</span> <span class="pc-lv">Sv.${t.level}</span></div>
+            <div class="pc-owner">Dandik eşyalarla depoya gelir.</div>
+            <div class="pc-actions">${buy(i, o.price, o.sold)}</div>
+          </div>`;
+        }).join('')}
       </div>
-      <details class="odds"><summary>Nadirlik olasılıkları</summary>
-        ${RARITIES.map((r) => `<div class="odd">${rarityBadge(r)} <span>%${(chances[r] * 100).toFixed(1)}</span> <span>${coins(RARITY_INFO[r].price)}</span></div>`).join('')}
+      <details class="odds"><summary>Nadirlik olasılıkları ve fiyatlar (Sv.1)</summary>
+        ${RARITIES.map((r) => `<div class="odd">${rarityBadge(r)} <span>%${RARITY_INFO[r].weight}</span> <span>${coins(RARITY_INFO[r].price)}</span></div>`).join('')}
       </details>
-      <p class="hint">Mağaza her 5 dakikada bir yenilenir. Parçalar sadece kendi ülkesinin tanklarına takılır.</p>`;
+      <p class="hint">Mağaza 15 dakikada bir yenilenir: garajındaki tankların seviyesi ve 3 üst seviyesi için 8 eşya ve 2 tank. Fiyat seviyeyle artar.</p>`;
     const m = this.openModal('shop', '🛒 Mağaza', body);
-    this.shopTimer = 0;
+    this.tick = 0;
     m.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) =>
       b.addEventListener('click', () => {
-        const o = offers[Number(b.dataset.buy)];
-        if (buyOffer(p, o)) {
+        if (buyOffer(p, Number(b.dataset.buy))) {
           sfx.reward();
           this.save();
           this.showGarage();
@@ -491,35 +649,29 @@ export class App {
       this.openSettings();
     });
     m.querySelector<HTMLButtonElement>('[data-reset]')!.addEventListener('click', (e) => {
-      const b = e.currentTarget as HTMLButtonElement;
-      if (b.dataset.confirm !== '1') {
-        b.dataset.confirm = '1';
-        b.textContent = 'Tüm tanklar ve parçalar silinecek. Emin misin?';
-        return;
-      }
+      if (!this.confirmTap(e.currentTarget as HTMLButtonElement, 'Tüm tanklar, eşyalar ve XP silinecek. Emin misin?')) return;
       this.profile = resetProfile();
-      this.showNation();
+      this.save();
+      this.showGarage();
     });
   }
 
   private openHelp(): void {
     const body = `
       <h3>Kontroller</h3>
-      <p><b>Telefon:</b> Sol tarafa dokunup sürükle → sür. Sağ tarafı sürükle → nişan/kamera. ATEŞ butonu → ateş. 🔭 → zoom. 🎯 → topçu görünümü (Artillery).</p>
+      <p><b>Telefon:</b> Sol tarafa dokunup sürükle → sür. Sağ tarafı sürükle → nişan/kamera. ATEŞ → ateş. 🔭 → zoom. 🎯 → topçu görünümü.</p>
       <p><b>Bilgisayar:</b> WASD → sür. Fare → nişan (ekrana tıkla). Sol tık / Space → ateş. Sağ tık / Shift → zoom. E → topçu görünümü. Esc → fareyi bırak.</p>
-      <h3>Savaş</h3>
-      <p>5'e 5 savaş, 5 dakika. Rakip takımı yok et ya da süre bittiğinde daha çok canla kal.</p>
-      <p>Düşmanları ancak takımından biri görürse görürsün (spot). Mobil tanklar en iyi gözcülerdir.</p>
-      <p>Mermi zırhı delerse hasar verir. Eğimli zırh daha kalındır, çok açılı vuruşlar sekebilir. Optic parçası, nişan aldığın yerin delinip delinmeyeceğini renkle gösterir (kırmızı: delemez, yeşil: deler).</p>
-      <h3>Modlar ve silahlar</h3>
-      <p>4v4, 8v8 ve 12v12 savaşlar var; büyük modlarda harita da büyür. Her maçta harita yeniden üretilir.</p>
-      <p>Her tanka 4 silahtan birini seçebilirsin: Ağır (uzun dolum, güçlü), Standart, Hızlı (kısa dolum, az hasar) ve Şarjörlü (4 mermi, sonra uzun dolum).</p>
-      <p>Para ile tankının seviyesini yükseltebilirsin (1–1000); her seviye can, hasar, zırh ve delme ekler.</p>
-      <h3>Hasar sistemi</h3>
-      <p>Yakıt deposunu (arka yanlar) delersen tank yanar ve saniye başı hasar alır. Taretin arkasındaki dolum bölmesini delersen rakibin dolum süresi iki katına çıkar. Paleti vurursan palet kopar, 2 saniye hareket edemez.</p>
-      <p>Elektrik Kalkanı 20 saniyede dolar; doluyken hasarın bir kısmını durdurur. Art arda vurulursa toparlanamaz.</p>
+      <h3>Garaj ve tanklar</h3>
+      <p>Garajda 5 slot var; savaşa seçili tankla girersin. Savaşan tank 1 dakika dinlenir. Diğer tanklar Depo'da durur; "Tank değiştir" ile garaja alınır.</p>
+      <p>Her ülkenin 5 dalı var: Süper Ağır, Ağır, Orta, Hafif, Topçu. Her dal 50 seviye. Yeni seviyeleri o ülkenin XP kasasıyla Teknoloji ağacından açarsın.</p>
+      <h3>Eşyalar</h3>
+      <p>8 slot: Main Gun, Turret, Ön Zırh, Yan Zırh, Engine, Palet, Optik, Kalkan. Eşyalar kendi ülkesinin her sınıfına takılır ama seviyesi tankla aynı olmalı.</p>
+      <p>Toplar Süper Ağır / Ağır / Orta / Hafif tipte; mermisi Yüksek (APCR), Orta (AP) ya da Düşük delici (HE); tek atış ya da 4–6 mermilik şarjör. Tankın sınıfı topun değerleriyle çarpılır. Kalın zırh tankı ağırlaştırır ve yavaşlatır.</p>
       <h3>Ödüller</h3>
-      <p>Verdiğin hasar, imha (+${COINS_PER_KILL}) ve asist (+${COINS_PER_ASSIST}) kadar para kazanırsın (galibiyette 2 katı). Galibiyette %${DROP_CHANCE.tank.win * 100} tank, %${DROP_CHANCE.part.win * 100} parça; mağlubiyette %${DROP_CHANCE.tank.loss * 100} tank, %${DROP_CHANCE.part.loss * 100} parça şansı.</p>`;
+      <p>Puan = hasar + spot hasarının yarısı + asist ve imha bonusu + hayatta kalma + az hasar alma bonusu. Puan kadar XP (galibiyette ×${WIN_MULT}) ve puanın %${COIN_RATE * 100}'i kadar para (galibiyette ×${WIN_MULT}).</p>
+      <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Bir maçta en fazla 1 tank ve 3 eşya düşer; hepsi oynadığın tankın ülkesi ve seviyesindedir.</p>
+      <h3>Hasar sistemi</h3>
+      <p>Yakıt deposunu (arka yanlar) delersen tank yanar. Taretin arkasındaki dolum bölmesini delersen rakibin dolum süresi iki katına çıkar. Paleti vurursan palet kopar.</p>`;
     this.openModal('help', '❔ Nasıl oynanır', body + `<h3>Krediler</h3><p>Tank modelleri: Quaternius, "Animated Tank Pack" (CC0).</p>`);
   }
 
@@ -528,19 +680,21 @@ export class App {
   private startBattle(): void {
     unlockAudio();
     const p = this.profile;
-    const t = selectedTank(p)!;
+    const t = selectedTank(p);
+    if (!t || cooldownLeft(t) > 0) return;
+    this.playing = t;
     this.closeModal();
     this.ui.innerHTML = '';
     this.screen = 'battle';
     this.battle = new Battle(
       this.renderer,
       this.ui,
-      { spec: { nation: t.nation, cls: t.cls, rarity: t.rarity, stats: tankStats(p, t) }, name: 'Sen', level: tankLevel(t) },
+      { spec: { nation: t.nation, cls: t.cls, rarity: t.rarity, level: t.level, stats: tankStats(p, t) }, name: 'Sen' },
       { quality: this.quality, teamSize: this.teamSize },
       (r) => this.finishBattle(r),
       () =>
         this.finishBattle(
-          { win: false, draw: false, damage: 0, kills: 0, assists: 0, survived: false, scoreboard: [], teamSize: this.teamSize },
+          { win: false, draw: false, damage: 0, kills: 0, assists: 0, survived: false, spotDamage: 0, damageTaken: 0, maxHp: 1, scoreboard: [], teamSize: this.teamSize },
           true,
         ),
     );
@@ -550,8 +704,18 @@ export class App {
   private finishBattle(r: BattleResult, quit = false): void {
     this.battle = null;
     if (document.pointerLockElement) document.exitPointerLock();
-    const reward = quit ? rollRewards(false, 0) : rollRewards(r.win, r.damage, Math.random, r.kills, r.assists);
-    applyReward(this.profile, reward);
+    const t = this.playing ?? selectedTank(this.profile)!;
+    this.playing = null;
+    startCooldown(t);
+    const reward = rollRewards(
+      quit
+        ? { win: false, damage: 0, spotDamage: 0, kills: 0, assists: 0, survived: false, damageTaken: 1, maxHp: 1, level: t.level }
+        : { win: r.win, damage: r.damage, spotDamage: r.spotDamage, kills: r.kills, assists: r.assists, survived: r.survived, damageTaken: r.damageTaken, maxHp: r.maxHp, level: t.level },
+      t,
+    );
+    if (quit) reward.items = [];
+    if (quit) delete reward.tank;
+    applyReward(this.profile, reward, r.damage);
     this.save();
     this.showGarage();
     this.showResult(r, reward);
@@ -563,20 +727,20 @@ export class App {
     if (rw.tank) {
       const t = rw.tank;
       drops.push(`<div class="drop" style="--rc:${rarityCss(t.rarity)}">
-        <div class="drop-kind">YENİ TANK</div>
+        <div class="drop-kind">YENİ TANK (Depo)</div>
         <img class="drop-img" src="${tankImg(t.nation, t.cls)}" alt="">
-        <div class="drop-name">${NATION_INFO[t.nation].flag} ${TANK_NAMES[t.nation][t.cls]}</div>
-        ${rarityBadge(t.rarity)} <span class="cls">${CLASS_INFO[t.cls].name}</span>
-        ${rw.duplicateCoins ? `<div class="dup">Zaten vardı → ${coins(rw.duplicateCoins)}</div>` : ''}
+        <div class="drop-name">${tankTitle(t)}</div>
+        ${rarityBadge(t.rarity)} <span class="cls">${CLASS_INFO[t.cls].name}</span> <span class="pc-lv">Sv.${t.level}</span>
       </div>`);
     }
-    if (rw.part) {
-      drops.push(`<div class="drop" style="--rc:${rarityCss(rw.part.rarity)}">
-        <div class="drop-kind">YENİ PARÇA</div>
-        <div class="drop-name">${SLOT_INFO[rw.part.slot].icon} ${esc(partName(rw.part))}</div>
-        ${rarityBadge(rw.part.rarity)}
+    for (const it of rw.items) {
+      drops.push(`<div class="drop" style="--rc:${rarityCss(it.rarity)}">
+        <div class="drop-kind">YENİ EŞYA</div>
+        <div class="drop-name">${SLOT_INFO[it.slot].icon} ${esc(itemName(it))}</div>
+        ${rarityBadge(it.rarity)} <span class="pc-lv">Sv.${it.level}</span>
       </div>`);
     }
+    const mult = r.win ? ` <small>(galibiyet ×${WIN_MULT})</small>` : '';
     const body = `
       <div class="result ${r.win ? 'win' : r.draw ? 'draw' : 'loss'}">
         <div class="res-title">${title}</div>
@@ -586,14 +750,17 @@ export class App {
           <div><b>${r.assists}</b><span>Asist</span></div>
           <div><b>${r.survived ? 'Evet' : 'Hayır'}</b><span>Hayatta</span></div>
         </div>
-        <div class="res-coins">+${coins(rw.coins)} ${r.win ? '<small>(galibiyet ×2)</small>' : ''}</div>
-        <div class="res-break hint">Hasar ${Math.round(r.damage * COINS_PER_DAMAGE)} + İmha ${r.kills}×${COINS_PER_KILL} + Asist ${r.assists}×${COINS_PER_ASSIST}${r.win ? ' → ×2' : ''}</div>
-        <div class="drops">${drops.length ? drops.join('') : '<p class="hint">Bu sefer tank ya da parça düşmedi.</p>'}</div>
-        ${r.scoreboard.length ? `<details class="res-board" open><summary>Oyun tablosu (${r.teamSize}v${r.teamSize})</summary>${scoreboardHtml(r.scoreboard)}</details>` : ''}
-        <button class="battle-btn" data-again>TEKRAR SAVAŞ</button>
+        <div class="score-box">
+          ${rw.lines.map((l) => `<div class="score-line"><span>${l.label}</span><b>${l.points.toLocaleString('tr-TR')}</b></div>`).join('')}
+          <div class="score-line total"><span>Toplam puan</span><b>${rw.score.toLocaleString('tr-TR')}</b></div>
+        </div>
+        <div class="res-coins">+${xpText(rw.xp)} <small>${NATION_INFO[rw.nation].name}</small> · +${coins(rw.coins)}${mult}</div>
+        <div class="drops">${drops.length ? drops.join('') : '<p class="hint">Bu sefer tank ya da eşya düşmedi.</p>'}</div>
+        ${r.scoreboard.length ? `<details class="res-board"><summary>Oyun tablosu (${r.teamSize}v${r.teamSize})</summary>${scoreboardHtml(r.scoreboard)}</details>` : ''}
+        <button class="battle-btn" data-again>GARAJA DÖN</button>
       </div>`;
     const m = this.openModal('result', 'Savaş sonucu', body);
     if (drops.length) sfx.reward();
-    m.querySelector('[data-again]')!.addEventListener('click', () => this.startBattle());
+    this.on('[data-again]', () => this.closeModal(), m);
   }
 }

@@ -5,24 +5,24 @@ Telefon öncelikli, tarayıcıda da oynanan 3D tank PvP oyunu. Vite + TypeScript
 ## Oynanış
 - Modlar: 4v4 (5 dk), 8v8 (6 dk), 12v12 (7 dk). Harita her maçta yeniden üretilir, modla birlikte büyür; 4 tema (Neon Şehir, Çöl Üssü, Zehirli Bölge, Buz Limanı).
 - Rakip takımı yok et ya da süre bitince daha fazla canla kal. Savaşta 📋 (ya da Tab) ile oyun tablosu; maç sonunda da gösterilir.
-- 4 silah türü (tank başına seçilir): Ağır, Standart, Hızlı, Şarjörlü (4 mermi + uzun dolum).
-- Tank seviyesi 1–1000, para ile yükseltilir; her seviye can, hasar, delme, zırh ve dolumu biraz iyileştirir.
+- Garajda 5 slot; savaşa seçili tankla girilir, savaşan tank 1 dakika dinlenir. Diğer tanklar Depo'da durur, satılabilir ve 5 aynı tank (ülke, sınıf, seviye, nadirlik) bir üst nadirliğe birleştirilebilir.
+- Teknoloji ağacı: her ülkenin 5 dalı (Süper Ağır, Ağır, Orta, Hafif, Topçu) × 50 seviye = 1250 tank. Yeni seviyeler o ülkenin XP kasasıyla açılır; seviye can, hasar, delme, zırh, hız ve görüşü büyütür. Model adı her 10 seviyede değişir (Mk.I–V).
 - Elektrik Kalkanı parçası: 20 sn'de dolar, doluyken hasarın %25–60'ını (nadirliğe göre) durdurur; art arda vuruşta toparlanamaz.
 - Yakıt deposu (arka yanlar) delinirse tank 5 sn yanar; dolum bölmesi (taret arkası) delinirse dolum süresi maç sonuna kadar 2 katına çıkar; kopan palet 2 sn yerde görünür.
 - Atış, isabet ve çarpışmalarda tank gövdesi sarsılır, namlu geri teper.
-- 5 ülke (SSCB, Almanya, ABD, İngiltere, Fransa) × 4 sınıf (Tank, Mobil, Sniper, Artillery) = 20 tank.
-- 8 nadirlik: Poor, Common, Uncommon, Rare, Epic, Legendary, Mythic, Divine. Düşme olasılıkları 15/12/9/6/5/4/3/2 ağırlıklarının %100'e oranlanmış hâli.
+- 5 ülke (SSCB, Almanya, ABD, İngiltere, Fransa); ülke özellikleri sınıf ve eşya değerleriyle çarpılır.
+- 8 nadirlik: Poor, Common, Uncommon, Rare, Epic, Legendary, Mythic, Divine. Düşme ve mağaza olasılıkları %39/25/15/10/5/3/2/1.
 - Zırh delme, eğimli zırh, sektirme, görüş (spot) sistemi.
-- 7 parça slotu: Main Gun, Turret, Armor, Ön Zırh, Engine, Palet, Optic. Parçalar sadece kendi ülkesinin tanklarına takılır.
+- 8 eşya slotu: Main Gun, Turret, Ön Zırh, Yan Zırh, Engine, Palet, Optik, Kalkan. Eşyalar kendi ülkesinin her sınıfına takılır ama seviyesi tankla aynı olmalı. Toplar Süper Ağır/Ağır/Orta/Hafif tipte, mermisi APCR/AP/HE, tek atış ya da 4–6 mermilik şarjör; zırhlar da 4 tipte ve kalınlaştıkça tankı ağırlaştırıp yavaşlatır. Aynı 5 eşya birleşip bir üst nadirlik olur.
   - Ön Zırh: ram hasarını, ön gövde zırhını ve önden sektirmeyi artırır.
   - Optic: nişangâhta delme olasılığı ve hasar tahmini her zaman yazar; optic ne kadar nadirse tahmin o kadar doğrudur.
 - Nişan: halka namlunun gerçekten baktığı yeri gösterir. Durdukça küçülür, tam nişanda mermi tam halkanın ortasına gider; hareket ederken isabet düşer.
 - Zırh bölgeleri: üst ön plaka eğimli ve daha çok sektirir, alt ön plaka incedir. Ön daha az, arka daha çok hasar alır. Zoom yapınca zayıf noktalar (alt plaka, kupola, motor) renkli görünür.
 - Modül hasarı: palete isabet eden tank 2 saniye hareket edemez (fren yapar). Arkadan delen vuruş %35 ihtimalle motoru bozar, hız maç sonuna kadar yarıya iner.
 - Çarpışma: tanklar iç içe geçmez; duvara hızlı çarpan tank hasar alır; düşmana çarpmak (ram) hasar verir.
-- Mobil tankların gördüğü düşman, takıma 10 saniye görünür kalır.
-- Ödüller: hasar ×0.5 + imha başına 300 + asist başına 120 para (galibiyette 2 katı); galibiyette %10 tank / %15 parça, mağlubiyette %5 tank / %10 parça şansı. Aynı tank tekrar düşerse paraya çevrilir.
-- Mağaza her 5 dakikada bir yenilenir ve 5 parça satar. Nadir parçalar hem daha pahalı hem daha seyrek gelir.
+- Hafif tankların gördüğü düşman, takıma 10 saniye görünür kalır.
+- Ödüller: puan = hasar + spot hasarı ×0.5 + asist/imha bonusu + hayatta kalma + az hasar alma. Puan kadar XP (oynanan ülkenin kasasına) ve puanın %15'i kadar para; galibiyette ikisi de ×1.5. Galibiyette %20 eşya / %10 tank, mağlubiyette %10 eşya / %5 tank şansı; maç başına en fazla 1 tank ve 3 eşya, hepsi oynanan tankın ülkesi ve seviyesinde.
+- Mağaza 15 dakikada bir yenilenir: garajdaki tankların seviyesi ve 3 üst seviyesi için 8 eşya ve 2 tank. Satış fiyatı mağaza fiyatının %25'i.
 - İlerleme tarayıcıda (`localStorage`) saklanır.
 
 Denge sayıları: `src/data/tanks.ts` (ülke ve sınıf statları), `src/data/rarity.ts` (nadirlik çarpanları ve fiyatlar), `src/data/parts.ts` (parça bonusları), `src/meta/rewards.ts` (ödül oranları).

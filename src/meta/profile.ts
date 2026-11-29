@@ -1,52 +1,88 @@
-import { RARITY_INFO, rollRarity, type Rarity } from '../data/rarity';
-import { CLASSES, MAX_LEVEL, NATIONS, applyLevel, applyWeapon, baseTankStats, defaultWeapon, upgradeCost, type Nation, type TankClass, type TankStats, type WeaponId } from '../data/tanks';
-import { SLOTS, applyParts, type Part, type Slot } from '../data/parts';
+import type { Rarity } from '../data/rarity';
+import { CLASSES, MAX_TIER, NATIONS, type Nation, type TankClass, type TankStats } from '../data/tanks';
+import {
+  SELL_SHARE, SLOTS, buildStats, itemKey, itemPrice, nextRarity, starterItems, tankPrice, uid, type Item, type Slot,
+} from '../data/items';
+
+export { uid };
 
 export interface OwnedTank {
   id: string;
   nation: Nation;
   cls: TankClass;
+  /** 1..50: which tank of the branch this is. */
+  level: number;
   rarity: Rarity;
   equipped: Partial<Record<Slot, string>>;
-  /** 1..1000, raised with coins. */
-  level?: number;
-  weapon?: WeaponId;
+  /** Epoch ms until which the tank can't enter a battle. */
+  cooldownUntil?: number;
+}
+
+export interface ShopOffer {
+  kind: 'item' | 'tank';
+  item?: Item;
+  tank?: { nation: Nation; cls: TankClass; level: number; rarity: Rarity };
+  price: number;
+  sold: boolean;
 }
 
 export interface Profile {
-  version: 1;
+  version: 2;
   coins: number;
+  /** One XP pool per nation, spent to unlock that nation's next tanks. */
+  xp: Record<Nation, number>;
+  /** Highest unlocked level per branch, keyed `nation.class`. */
+  unlocked: Record<string, number>;
   tanks: OwnedTank[];
-  parts: Part[];
-  selectedTankId: string | null;
-  shopBought: { window: number; indices: number[] };
+  items: Item[];
+  /** 5 garage slots (tank ids). Tanks not in the garage are in the depot. */
+  garage: (string | null)[];
+  selectedSlot: number;
+  shop: { window: number; offers: ShopOffer[] } | null;
   stats: { battles: number; wins: number; damage: number };
 }
 
-const KEY = 'armorline.profile.v1';
+export const GARAGE_SIZE = 5;
+export const TANK_COOLDOWN_MS = 60_000;
+export const MERGE_COUNT = 5;
+const KEY = 'armorline.profile.v2';
+const OLD_KEYS = ['armorline.profile.v1'];
 
-export function uid(): string {
-  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export function branchKey(n: Nation, c: TankClass): string {
+  return `${n}.${c}`;
 }
 
+/** New game: every nation's level-1 tank of every class (25), with the poor starter set. Garage = each nation's medium. */
 export function newProfile(): Profile {
-  return {
-    version: 1,
+  const p: Profile = {
+    version: 2,
     coins: 500,
+    xp: Object.fromEntries(NATIONS.map((n) => [n, 0])) as Record<Nation, number>,
+    unlocked: {},
     tanks: [],
-    parts: [],
-    selectedTankId: null,
-    shopBought: { window: -1, indices: [] },
+    items: [],
+    garage: [],
+    selectedSlot: 0,
+    shop: null,
     stats: { battles: 0, wins: 0, damage: 0 },
   };
+  for (const n of NATIONS) {
+    for (const c of CLASSES) {
+      p.unlocked[branchKey(n, c)] = 1;
+      const t = grantTank(p, n, c, 1, 'common');
+      if (c === 'medium') p.garage.push(t.id);
+    }
+  }
+  return p;
 }
 
 export function loadProfile(): Profile {
   try {
+    for (const k of OLD_KEYS) localStorage.removeItem(k);
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Profile;
-      if (p && p.version === 1 && Array.isArray(p.tanks)) return p;
+      if (p && p.version === 2 && Array.isArray(p.tanks) && Array.isArray(p.garage)) return p;
     }
   } catch {
     /* corrupted save: start fresh */
@@ -67,109 +103,193 @@ export function resetProfile(): Profile {
   return newProfile();
 }
 
-/** Gives the 4 common tanks of the chosen starting nation. */
-export function grantStarterTanks(p: Profile, nation: Nation): void {
-  for (const cls of CLASSES) {
-    p.tanks.push({ id: uid(), nation, cls, rarity: 'common', equipped: {} });
+/** Adds a tank (to the depot) with a fresh poor starter set equipped. */
+export function grantTank(p: Profile, nation: Nation, cls: TankClass, level: number, rarity: Rarity): OwnedTank {
+  const t: OwnedTank = { id: uid(), nation, cls, level, rarity, equipped: {} };
+  for (const it of starterItems(nation, level)) {
+    p.items.push(it);
+    t.equipped[it.slot] = it.id;
   }
-  p.selectedTankId = p.tanks[0].id;
+  p.tanks.push(t);
+  return t;
+}
+
+export function tankById(p: Profile, id: string | null | undefined): OwnedTank | undefined {
+  return id ? p.tanks.find((t) => t.id === id) : undefined;
 }
 
 export function selectedTank(p: Profile): OwnedTank | undefined {
-  return p.tanks.find((t) => t.id === p.selectedTankId) ?? p.tanks[0];
+  return tankById(p, p.garage[p.selectedSlot]) ?? p.garage.map((id) => tankById(p, id)).find(Boolean);
 }
 
-export function equippedParts(p: Profile, t: OwnedTank): Part[] {
-  const out: Part[] = [];
+export function inGarage(p: Profile, tankId: string): boolean {
+  return p.garage.includes(tankId);
+}
+
+export function depotTanks(p: Profile): OwnedTank[] {
+  return p.tanks.filter((t) => !inGarage(p, t.id));
+}
+
+/** Puts a depot tank into garage slot `slot`; the previous tank goes back to the depot. */
+export function setGarageSlot(p: Profile, slot: number, tankId: string): boolean {
+  if (slot < 0 || slot >= GARAGE_SIZE || inGarage(p, tankId) || !tankById(p, tankId)) return false;
+  while (p.garage.length < GARAGE_SIZE) p.garage.push(null);
+  p.garage[slot] = tankId;
+  return true;
+}
+
+export function tankItems(p: Profile, t: OwnedTank): Item[] {
+  const out: Item[] = [];
   for (const s of SLOTS) {
     const id = t.equipped[s];
-    const part = id ? p.parts.find((x) => x.id === id) : undefined;
-    if (part) out.push(part);
+    const it = id ? p.items.find((x) => x.id === id) : undefined;
+    if (it) out.push(it);
   }
   return out;
 }
 
-export function tankLevel(t: OwnedTank): number {
-  return t.level ?? 1;
-}
-
-export function tankWeapon(t: OwnedTank): WeaponId {
-  return t.weapon ?? defaultWeapon(t.nation);
-}
-
 export function tankStats(p: Profile, t: OwnedTank): TankStats {
-  const base = applyLevel(baseTankStats(t.nation, t.cls, t.rarity), tankLevel(t));
-  return applyParts(applyWeapon(base, tankWeapon(t), t.nation), equippedParts(p, t));
+  return buildStats(t.nation, t.cls, t.level, t.rarity, tankItems(p, t));
 }
 
-/** Total coins to raise a tank by `steps` levels (capped at MAX_LEVEL). */
-export function upgradeTotal(t: OwnedTank, steps: number): { steps: number; cost: number } {
-  let lv = tankLevel(t);
-  let cost = 0;
-  let n = 0;
-  while (n < steps && lv < MAX_LEVEL) {
-    cost += upgradeCost(lv);
-    lv++;
-    n++;
-  }
-  return { steps: n, cost };
+// ------------------------------------------------------------------ cooldown
+
+export function cooldownLeft(t: OwnedTank, now = Date.now()): number {
+  return Math.max(0, (t.cooldownUntil ?? 0) - now);
 }
 
-export function upgradeTank(p: Profile, t: OwnedTank, steps: number): boolean {
-  const u = upgradeTotal(t, steps);
-  if (u.steps === 0 || p.coins < u.cost) return false;
-  p.coins -= u.cost;
-  t.level = tankLevel(t) + u.steps;
+export function startCooldown(t: OwnedTank, now = Date.now()): void {
+  t.cooldownUntil = now + TANK_COOLDOWN_MS;
+}
+
+// ------------------------------------------------------------------ items
+
+export function itemOwner(p: Profile, itemId: string): OwnedTank | undefined {
+  return p.tanks.find((t) => Object.values(t.equipped).includes(itemId));
+}
+
+/** Items fit any class of their nation, but only at exactly the tank's level. */
+export function canEquip(t: OwnedTank, it: Item): boolean {
+  return it.nation === t.nation && it.level === t.level;
+}
+
+export function equipItem(p: Profile, t: OwnedTank, it: Item): boolean {
+  if (!canEquip(t, it)) return false;
+  const prev = itemOwner(p, it.id);
+  if (prev) delete prev.equipped[it.slot];
+  t.equipped[it.slot] = it.id;
   return true;
-}
-
-/** Which tank (if any) has this part equipped. */
-export function partOwner(p: Profile, partId: string): OwnedTank | undefined {
-  return p.tanks.find((t) => Object.values(t.equipped).includes(partId));
-}
-
-export function equipPart(p: Profile, t: OwnedTank, part: Part): void {
-  if (part.nation !== t.nation) return;
-  const prev = partOwner(p, part.id);
-  if (prev) delete prev.equipped[part.slot];
-  t.equipped[part.slot] = part.id;
 }
 
 export function unequipSlot(t: OwnedTank, slot: Slot): void {
   delete t.equipped[slot];
 }
 
-/** Sell value of a part: 40% of its shop price. */
-export function sellValue(r: Rarity): number {
-  return Math.round(RARITY_INFO[r].price * 0.4);
+export function looseItems(p: Profile): Item[] {
+  const used = new Set(p.tanks.flatMap((t) => Object.values(t.equipped)));
+  return p.items.filter((it) => !used.has(it.id));
 }
 
-export function sellPart(p: Profile, partId: string): number {
-  const part = p.parts.find((x) => x.id === partId);
-  if (!part) return 0;
-  const owner = partOwner(p, partId);
-  if (owner) delete owner.equipped[part.slot];
-  p.parts = p.parts.filter((x) => x.id !== partId);
-  const v = sellValue(part.rarity);
+export function itemSellValue(it: Item): number {
+  return Math.round(itemPrice(it.rarity, it.level) * SELL_SHARE);
+}
+
+/** Sells an unequipped item for 25% of its shop price. */
+export function sellItem(p: Profile, itemId: string): number {
+  const it = p.items.find((x) => x.id === itemId);
+  if (!it || itemOwner(p, itemId)) return 0;
+  p.items = p.items.filter((x) => x.id !== itemId);
+  const v = itemSellValue(it);
   p.coins += v;
   return v;
 }
 
-export function randomPart(rand: () => number = Math.random): Part {
-  return {
-    id: uid(),
-    nation: NATIONS[Math.floor(rand() * NATIONS.length)],
-    slot: SLOTS[Math.floor(rand() * SLOTS.length)],
-    rarity: rollRarity(rand),
-  };
+/** Groups of identical unequipped items that can be merged (5 → 1 of the next rarity). */
+export function itemMergeGroups(p: Profile): Item[][] {
+  const groups = new Map<string, Item[]>();
+  for (const it of looseItems(p)) {
+    if (!nextRarity(it.rarity)) continue;
+    const k = itemKey(it);
+    groups.set(k, [...(groups.get(k) ?? []), it]);
+  }
+  return [...groups.values()].filter((g) => g.length >= MERGE_COUNT);
 }
 
-export function randomTank(rand: () => number = Math.random): OwnedTank {
-  return {
-    id: uid(),
-    nation: NATIONS[Math.floor(rand() * NATIONS.length)],
-    cls: CLASSES[Math.floor(rand() * CLASSES.length)],
-    rarity: rollRarity(rand),
-    equipped: {},
-  };
+export function mergeItems(p: Profile, sample: Item): Item | null {
+  const up = nextRarity(sample.rarity);
+  const same = looseItems(p).filter((x) => itemKey(x) === itemKey(sample));
+  if (!up || same.length < MERGE_COUNT) return null;
+  const used = new Set(same.slice(0, MERGE_COUNT).map((x) => x.id));
+  p.items = p.items.filter((x) => !used.has(x.id));
+  const out: Item = { ...sample, id: uid(), rarity: up };
+  p.items.push(out);
+  return out;
+}
+
+// ------------------------------------------------------------------ tanks
+
+export function tankSellValue(t: OwnedTank): number {
+  return Math.round(tankPrice(t.rarity, t.level) * SELL_SHARE);
+}
+
+/** Sells a depot tank; its items go back to the parts list. */
+export function sellTank(p: Profile, tankId: string): number {
+  const t = tankById(p, tankId);
+  if (!t || inGarage(p, tankId)) return 0;
+  p.tanks = p.tanks.filter((x) => x.id !== tankId);
+  const v = tankSellValue(t);
+  p.coins += v;
+  return v;
+}
+
+function tankMergeKey(t: OwnedTank): string {
+  return `${t.nation}|${t.cls}|${t.level}|${t.rarity}`;
+}
+
+/** Groups of 5+ identical depot tanks (nation, class, level, rarity) that can be merged. */
+export function tankMergeGroups(p: Profile): OwnedTank[][] {
+  const groups = new Map<string, OwnedTank[]>();
+  for (const t of depotTanks(p)) {
+    if (!nextRarity(t.rarity)) continue;
+    const k = tankMergeKey(t);
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  return [...groups.values()].filter((g) => g.length >= MERGE_COUNT);
+}
+
+/**
+ * Merges 5 identical depot tanks into one of the next rarity. The kept tank keeps its items;
+ * the other four tanks' items go back to the parts list.
+ */
+export function mergeTanks(p: Profile, sample: OwnedTank): OwnedTank | null {
+  const up = nextRarity(sample.rarity);
+  const same = depotTanks(p).filter((t) => tankMergeKey(t) === tankMergeKey(sample));
+  if (!up || same.length < MERGE_COUNT) return null;
+  const [keep, ...rest] = same.slice(0, MERGE_COUNT);
+  const drop = new Set(rest.map((t) => t.id));
+  p.tanks = p.tanks.filter((t) => !drop.has(t.id));
+  keep.rarity = up;
+  return keep;
+}
+
+// ------------------------------------------------------------------ tech tree
+
+/** XP to unlock level `level + 1` of a branch. */
+export function unlockCost(level: number): number {
+  return Math.round(1500 * Math.pow(level, 1.25));
+}
+
+export function unlockedLevel(p: Profile, n: Nation, c: TankClass): number {
+  return p.unlocked[branchKey(n, c)] ?? 1;
+}
+
+/** Spends the nation's XP to unlock the next tank of a branch; the new tank goes to the depot. */
+export function unlockNext(p: Profile, n: Nation, c: TankClass): OwnedTank | null {
+  const lv = unlockedLevel(p, n, c);
+  if (lv >= MAX_TIER) return null;
+  const cost = unlockCost(lv);
+  if (p.xp[n] < cost) return null;
+  p.xp[n] -= cost;
+  p.unlocked[branchKey(n, c)] = lv + 1;
+  return grantTank(p, n, c, lv + 1, 'common');
 }

@@ -3,8 +3,11 @@ import { RARITY_INFO, type Rarity } from './rarity';
 export const NATIONS = ['ussr', 'germany', 'usa', 'uk', 'france'] as const;
 export type Nation = (typeof NATIONS)[number];
 
-export const CLASSES = ['heavy', 'mobile', 'sniper', 'artillery'] as const;
+/** 5 branches per nation, each 1..MAX_TIER levels (5 × 5 × 50 = 1250 tanks). */
+export const CLASSES = ['superheavy', 'heavy', 'medium', 'light', 'artillery'] as const;
 export type TankClass = (typeof CLASSES)[number];
+
+export const MAX_TIER = 50;
 
 export interface NationInfo {
   id: Nation;
@@ -49,32 +52,43 @@ export const NATION_INFO: Record<Nation, NationInfo> = {
     name: 'Fransa',
     flag: '⚜',
     colors: [0x3e5a6e, 0x33d6ff],
-    traits: ['Çok iyi mobilite', 'Şarjörlü top', 'İyi spot', 'Zayıf zırh', 'Kötü sektirme', 'Uzun şarjör dolumu', 'Düşük can'],
+    traits: ['Çok iyi mobilite', 'Hızlı şarjör', 'İyi spot', 'Zayıf zırh', 'Kötü sektirme', 'Düşük can'],
   },
 };
 
 export interface ClassInfo {
   id: TankClass;
+  /** Turkish UI name. */
   name: string;
+  /** English name, used for enemy labels ("Heavy 3"). */
+  en: string;
   short: string;
   role: string;
 }
 
 export const CLASS_INFO: Record<TankClass, ClassInfo> = {
-  heavy: { id: 'heavy', name: 'Tank', short: 'TNK', role: 'Canı yüksek, ön safta savaşır.' },
-  mobile: { id: 'mobile', name: 'Mobil', short: 'MOB', role: 'Hızlıdır, rakipleri takımına gösterir.' },
-  sniper: { id: 'sniper', name: 'Sniper', short: 'SNP', role: 'Hasarı yüksek; canı ve hareketi çok az.' },
-  artillery: { id: 'artillery', name: 'Artillery', short: 'ART', role: 'Uzaktan kavisli atış; canı ve hareketi az.' },
+  superheavy: { id: 'superheavy', name: 'Süper Ağır', en: 'Super Heavy', short: 'SHT', role: 'En kalın zırh ve en ağır gövde; çok yavaş.' },
+  heavy: { id: 'heavy', name: 'Ağır', en: 'Heavy', short: 'HVY', role: 'Canı yüksek, ön safta savaşır.' },
+  medium: { id: 'medium', name: 'Orta', en: 'Medium', short: 'MED', role: 'Dengeli; her işi yapar.' },
+  light: { id: 'light', name: 'Hafif', en: 'Light', short: 'LGT', role: 'Çok hızlı; uzaktan ve uzun süre spot atar.' },
+  artillery: { id: 'artillery', name: 'Topçu', en: 'Artillery', short: 'ART', role: 'Uzaktan kavisli atış; canı ve hareketi az.' },
 };
 
-/** Model names: [nation][class]. */
+/** Branch names: [nation][class]; a level adds a mark ("Medved Mk.III"). */
 export const TANK_NAMES: Record<Nation, Record<TankClass, string>> = {
-  ussr: { heavy: 'Medved', mobile: 'Strela', sniper: 'Sokol', artillery: 'Grom' },
-  germany: { heavy: 'Bollwerk', mobile: 'Blitz', sniper: 'Adler', artillery: 'Donner' },
-  usa: { heavy: 'Ironside', mobile: 'Coyote', sniper: 'Hawkeye', artillery: 'Liberty' },
-  uk: { heavy: 'Bastion', mobile: 'Fox', sniper: 'Longbow', artillery: 'Thunderer' },
-  france: { heavy: 'Rempart', mobile: 'Éclair', sniper: 'Faucon', artillery: 'Tonnerre' },
+  ussr: { superheavy: 'Mamont', heavy: 'Medved', medium: 'Sokol', light: 'Strela', artillery: 'Grom' },
+  germany: { superheavy: 'Koloss', heavy: 'Bollwerk', medium: 'Adler', light: 'Blitz', artillery: 'Donner' },
+  usa: { superheavy: 'Titan', heavy: 'Ironside', medium: 'Hawkeye', light: 'Coyote', artillery: 'Liberty' },
+  uk: { superheavy: 'Goliath', heavy: 'Bastion', medium: 'Longbow', light: 'Fox', artillery: 'Thunderer' },
+  france: { superheavy: 'Colosse', heavy: 'Rempart', medium: 'Faucon', light: 'Éclair', artillery: 'Tonnerre' },
 };
+
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+
+/** "Medved Mk.II" — the mark goes up every 10 levels. */
+export function tankName(nation: Nation, cls: TankClass, level: number): string {
+  return `${TANK_NAMES[nation][cls]} Mk.${ROMAN[Math.min(4, Math.floor((level - 1) / 10))]}`;
+}
 
 export interface ArmorSet {
   front: number;
@@ -117,179 +131,146 @@ export interface TankStats {
   opticLevel: number;
   /** Multiplier on damage dealt when ramming with the front. */
   ramPower: number;
-  /** Extra ricochet chance on front hull hits (Front Armor part). */
+  /** Extra ricochet chance on front hull hits (front armor plate). */
   frontRicochet: number;
-  /** Mass factor used for ramming and wall impacts. */
+  /** Weight in tons (class, level and armor plates). Drives ramming, wall hits and mobility. */
+  tons: number;
+  /** Mass factor used by the collision code (tons / 30). */
   mass: number;
   /** Electric shield: max share of damage it can stop when fully charged (0 = no shield). */
   shieldPower: number;
 }
 
-const BASE: Record<TankClass, Omit<TankStats, 'shieldPower'>> = {
+/** Class chassis at level 1, before the gun and armor plates. */
+export interface ClassBase {
+  hp: number;
+  /** Multipliers applied on top of the equipped gun. */
+  gunDamage: number;
+  gunPen: number;
+  gunReload: number;
+  /** Multiplier on the thickness of equipped armor plates. */
+  armor: number;
+  /** Fixed rear armor of this chassis (always the weak side). */
+  rear: number;
+  speed: number;
+  accel: number;
+  hullTraverse: number;
+  turretTraverse: number;
+  view: number;
+  dispersion: number;
+  aimTime: number;
+  zoom: number;
+  gunDepression: number;
+  gunElevation: number;
+  shellSpeed: number;
+  splash: number;
+  ricochet: number;
+  /** Chassis weight in tons at level 1. */
+  tons: number;
+}
+
+export const CLASS_BASE: Record<TankClass, ClassBase> = {
+  superheavy: {
+    hp: 2600, gunDamage: 1.3, gunPen: 1.08, gunReload: 1.25, armor: 1.3, rear: 70,
+    speed: 7, accel: 4, hullTraverse: 28, turretTraverse: 30, view: 50, dispersion: 0.013, aimTime: 2.6, zoom: 1.6,
+    gunDepression: 6, gunElevation: 16, shellSpeed: 165, splash: 0, ricochet: 0.35, tons: 60,
+  },
   heavy: {
-    hp: 2000, damage: 320, pen: 190, reload: 6.5, magazine: 1, clipInterval: 0,
-    hullArmor: { front: 160, side: 95, rear: 60 },
-    turretArmor: { front: 190, side: 110, rear: 70 },
-    ricochet: 0.3, speed: 9, accel: 7, hullTraverse: 38, turretTraverse: 42,
-    view: 55, dispersion: 0.012, aimTime: 2.3, zoom: 1.6,
-    gunDepression: 7, gunElevation: 18, shellSpeed: 170, splash: 0, opticLevel: 0, ramPower: 1, frontRicochet: 0, mass: 1.5,
+    hp: 2000, gunDamage: 1.15, gunPen: 1.04, gunReload: 1.12, armor: 1.1, rear: 55,
+    speed: 9, accel: 6, hullTraverse: 36, turretTraverse: 40, view: 55, dispersion: 0.012, aimTime: 2.3, zoom: 1.7,
+    gunDepression: 7, gunElevation: 18, shellSpeed: 170, splash: 0, ricochet: 0.3, tons: 45,
   },
-  mobile: {
-    hp: 1100, damage: 170, pen: 135, reload: 3.6, magazine: 1, clipInterval: 0,
-    hullArmor: { front: 55, side: 38, rear: 25 },
-    turretArmor: { front: 65, side: 40, rear: 28 },
-    ricochet: 0.12, speed: 18, accel: 11, hullTraverse: 70, turretTraverse: 75,
-    view: 82, dispersion: 0.02, aimTime: 1.7, zoom: 1.5,
-    gunDepression: 8, gunElevation: 20, shellSpeed: 160, splash: 0, opticLevel: 0, ramPower: 1, frontRicochet: 0, mass: 0.8,
+  medium: {
+    hp: 1500, gunDamage: 1.0, gunPen: 1.0, gunReload: 1.0, armor: 0.9, rear: 40,
+    speed: 13, accel: 8.5, hullTraverse: 52, turretTraverse: 55, view: 62, dispersion: 0.01, aimTime: 2.0, zoom: 2.2,
+    gunDepression: 8, gunElevation: 20, shellSpeed: 185, splash: 0, ricochet: 0.18, tons: 32,
   },
-  sniper: {
-    hp: 850, damage: 470, pen: 265, reload: 8, magazine: 1, clipInterval: 0,
-    hullArmor: { front: 45, side: 28, rear: 20 },
-    turretArmor: { front: 50, side: 30, rear: 20 },
-    ricochet: 0.08, speed: 7.5, accel: 3.5, hullTraverse: 30, turretTraverse: 30,
-    view: 68, dispersion: 0.005, aimTime: 2.8, zoom: 3.2,
-    gunDepression: 9, gunElevation: 15, shellSpeed: 260, splash: 0, opticLevel: 0, ramPower: 1, frontRicochet: 0, mass: 0.9,
+  light: {
+    hp: 1050, gunDamage: 0.8, gunPen: 0.9, gunReload: 0.85, armor: 0.65, rear: 25,
+    speed: 18, accel: 11, hullTraverse: 70, turretTraverse: 75, view: 82, dispersion: 0.016, aimTime: 1.7, zoom: 1.6,
+    gunDepression: 8, gunElevation: 20, shellSpeed: 160, splash: 0, ricochet: 0.1, tons: 20,
   },
   artillery: {
-    hp: 800, damage: 560, pen: 85, reload: 12, magazine: 1, clipInterval: 0,
-    hullArmor: { front: 30, side: 20, rear: 15 },
-    turretArmor: { front: 30, side: 20, rear: 15 },
-    ricochet: 0.05, speed: 7, accel: 3, hullTraverse: 26, turretTraverse: 26,
-    view: 45, dispersion: 0.035, aimTime: 3.5, zoom: 1,
-    gunDepression: 5, gunElevation: 60, shellSpeed: 80, splash: 7, opticLevel: 0, ramPower: 1, frontRicochet: 0, mass: 0.9,
+    hp: 800, gunDamage: 1.6, gunPen: 0.6, gunReload: 1.9, armor: 0.4, rear: 15,
+    speed: 8, accel: 3.5, hullTraverse: 28, turretTraverse: 28, view: 45, dispersion: 0.035, aimTime: 3.5, zoom: 1,
+    gunDepression: 5, gunElevation: 60, shellSpeed: 80, splash: 7, ricochet: 0.05, tons: 25,
   },
 };
 
-/** Nation multipliers. 1 = medium; >1 better (for reload/dispersion we invert below). */
-interface NationMods {
+/** Nation multipliers. 1 = medium; reload / accuracy are time multipliers (lower is better). */
+export interface NationMods {
   hp: number;
   damage: number;
   pen: number;
-  reload: number; // multiplier on reload time (lower is better)
+  reload: number;
   hullArmor: number;
   turretArmor: number;
   ricochet: number;
   mobility: number;
   view: number;
-  accuracy: number; // multiplier on dispersion & aim time (lower is better)
+  accuracy: number;
   gunDepression: number;
+  /** Multiplier on the gap between shots inside a clip. */
+  clipInterval: number;
 }
 
-const NATION_MODS: Record<Nation, NationMods> = {
-  ussr: { hp: 1.2, damage: 1.2, pen: 0.85, reload: 1.05, hullArmor: 1.25, turretArmor: 1.25, ricochet: 1.5, mobility: 0.85, view: 0.85, accuracy: 1.15, gunDepression: 0.6 },
-  germany: { hp: 1.0, damage: 1.0, pen: 1.2, reload: 1.0, hullArmor: 1.0, turretArmor: 1.0, ricochet: 1.0, mobility: 1.0, view: 0.85, accuracy: 0.8, gunDepression: 1.0 },
-  usa: { hp: 1.0, damage: 1.0, pen: 1.0, reload: 1.0, hullArmor: 0.8, turretArmor: 1.35, ricochet: 1.0, mobility: 1.0, view: 1.2, accuracy: 1.0, gunDepression: 1.6 },
-  uk: { hp: 1.0, damage: 0.75, pen: 1.2, reload: 0.62, hullArmor: 0.8, turretArmor: 1.3, ricochet: 1.0, mobility: 0.85, view: 1.0, accuracy: 0.8, gunDepression: 1.2 },
-  france: { hp: 0.8, damage: 0.8, pen: 1.0, reload: 1.0, hullArmor: 0.7, turretArmor: 0.7, ricochet: 0.55, mobility: 1.35, view: 1.2, accuracy: 1.0, gunDepression: 1.0 },
+export const NATION_MODS: Record<Nation, NationMods> = {
+  ussr: { hp: 1.2, damage: 1.2, pen: 0.85, reload: 1.05, hullArmor: 1.25, turretArmor: 1.25, ricochet: 1.5, mobility: 0.85, view: 0.85, accuracy: 1.15, gunDepression: 0.6, clipInterval: 1 },
+  germany: { hp: 1.0, damage: 1.0, pen: 1.2, reload: 1.0, hullArmor: 1.0, turretArmor: 1.0, ricochet: 1.0, mobility: 1.0, view: 0.85, accuracy: 0.8, gunDepression: 1.0, clipInterval: 1 },
+  usa: { hp: 1.0, damage: 1.0, pen: 1.0, reload: 1.0, hullArmor: 0.8, turretArmor: 1.35, ricochet: 1.0, mobility: 1.0, view: 1.2, accuracy: 1.0, gunDepression: 1.6, clipInterval: 1 },
+  uk: { hp: 1.0, damage: 0.75, pen: 1.2, reload: 0.62, hullArmor: 0.8, turretArmor: 1.3, ricochet: 1.0, mobility: 0.85, view: 1.0, accuracy: 0.8, gunDepression: 1.2, clipInterval: 1 },
+  france: { hp: 0.8, damage: 0.8, pen: 1.0, reload: 1.0, hullArmor: 0.7, turretArmor: 0.7, ricochet: 0.55, mobility: 1.35, view: 1.2, accuracy: 1.0, gunDepression: 1.0, clipInterval: 0.75 },
 };
 
-function scaleArmor(a: ArmorSet, m: number): ArmorSet {
-  return { front: a.front * m, side: a.side * m, rear: a.rear * m };
+/** Growth of hp / damage / pen / armor with level: level 50 is about 3x level 1. */
+export function levelScale(level: number): number {
+  return 1 + (Math.max(1, Math.min(MAX_TIER, level)) - 1) * 0.04;
 }
 
-/** Stats of a bare tank (no parts) for a nation, class and rarity. */
-export function baseTankStats(nation: Nation, cls: TankClass, rarity: Rarity): TankStats {
-  const b = BASE[cls];
+/** Growth of speed / traverse / view with level: level 50 is about +40%. */
+export function levelMobility(level: number): number {
+  return 1 + (Math.max(1, Math.min(MAX_TIER, level)) - 1) * 0.008;
+}
+
+/**
+ * Bare chassis of a tank (no gun, no armor plates): hp, mobility, optics, rear armor.
+ * Damage / pen / reload are left at 1 / 1 / 1 multipliers for the gun to fill in (see items.ts).
+ */
+export function chassisStats(nation: Nation, cls: TankClass, level: number, rarity: Rarity): TankStats {
+  const b = CLASS_BASE[cls];
   const n = NATION_MODS[nation];
   const r = RARITY_INFO[rarity].tankMult;
-  const s: TankStats = {
-    ...b,
-    hp: b.hp * n.hp * r,
-    damage: b.damage * n.damage * r,
-    pen: b.pen * n.pen * (1 + (r - 1) * 0.6),
-    reload: b.reload * n.reload / (1 + (r - 1) * 0.5),
-    hullArmor: scaleArmor(b.hullArmor, n.hullArmor * r),
-    turretArmor: scaleArmor(b.turretArmor, n.turretArmor * r),
+  const k = levelScale(level);
+  const m = levelMobility(level);
+  const rear = b.rear * k * n.hullArmor * r;
+  const tons = b.tons * (1 + (level - 1) * 0.02);
+  return {
+    hp: b.hp * k * n.hp * r,
+    damage: b.gunDamage * n.damage * r,
+    pen: b.gunPen * n.pen * (1 + (r - 1) * 0.6),
+    reload: b.gunReload * n.reload / (1 + (r - 1) * 0.5),
+    magazine: 1,
+    clipInterval: 0,
+    hullArmor: { front: 0, side: 0, rear },
+    turretArmor: { front: 0, side: 0, rear: rear * n.turretArmor / n.hullArmor },
     ricochet: Math.min(0.9, b.ricochet * n.ricochet),
-    speed: b.speed * n.mobility * (1 + (r - 1) * 0.3),
-    accel: b.accel * n.mobility,
-    hullTraverse: b.hullTraverse * n.mobility,
-    turretTraverse: b.turretTraverse * n.mobility,
-    view: b.view * n.view,
+    speed: b.speed * n.mobility * m * (1 + (r - 1) * 0.3),
+    accel: b.accel * n.mobility * m,
+    hullTraverse: b.hullTraverse * n.mobility * m,
+    turretTraverse: b.turretTraverse * n.mobility * m,
+    view: b.view * n.view * m,
     dispersion: b.dispersion * n.accuracy,
     aimTime: b.aimTime * n.accuracy,
+    zoom: b.zoom,
     gunDepression: b.gunDepression * n.gunDepression,
+    gunElevation: b.gunElevation,
+    shellSpeed: b.shellSpeed,
+    splash: b.splash,
+    opticLevel: 0,
+    ramPower: 1,
+    frontRicochet: 0,
+    tons,
+    mass: tons / 30,
     shieldPower: 0,
-  };
-  return s;
-}
-
-// ---------------------------------------------------------------- weapons
-
-export const WEAPONS = ['heavy', 'standard', 'rapid', 'clip'] as const;
-export type WeaponId = (typeof WEAPONS)[number];
-
-export interface WeaponInfo {
-  id: WeaponId;
-  name: string;
-  desc: string;
-}
-
-export const WEAPON_INFO: Record<WeaponId, WeaponInfo> = {
-  heavy: { id: 'heavy', name: 'Ağır Top', desc: 'Uzun dolum, çok güçlü atış.' },
-  standard: { id: 'standard', name: 'Standart Top', desc: 'Orta dolum, orta hasar.' },
-  rapid: { id: 'rapid', name: 'Hızlı Top', desc: 'Kısa dolum, düşük hasar.' },
-  clip: { id: 'clip', name: 'Şarjörlü Top', desc: '4 mermi art arda, sonra uzun şarjör dolumu.' },
-};
-
-/** France's autoloader tradition: their clip guns cycle faster. */
-export function defaultWeapon(nation: Nation): WeaponId {
-  return nation === 'france' ? 'clip' : 'standard';
-}
-
-export function applyWeapon(s: TankStats, w: WeaponId, nation: Nation): TankStats {
-  const o: TankStats = { ...s, hullArmor: { ...s.hullArmor }, turretArmor: { ...s.turretArmor } };
-  switch (w) {
-    case 'heavy':
-      o.damage *= 1.55;
-      o.pen *= 1.12;
-      o.reload *= 1.65;
-      o.aimTime *= 1.15;
-      o.shellSpeed *= 0.95;
-      break;
-    case 'standard':
-      break;
-    case 'rapid':
-      o.damage *= 0.55;
-      o.pen *= 0.9;
-      o.reload *= 0.45;
-      o.dispersion *= 1.15;
-      o.aimTime *= 0.85;
-      break;
-    case 'clip': {
-      const fr = nation === 'france';
-      o.damage *= 0.6;
-      o.magazine = 4;
-      o.clipInterval = (s.splash > 0 ? 2.2 : 0.9) * (fr ? 0.8 : 1);
-      o.reload *= fr ? 2.1 : 2.6;
-      break;
-    }
-  }
-  return o;
-}
-
-// ---------------------------------------------------------------- levels
-
-export const MAX_LEVEL = 1000;
-
-/** Coins to go from `level` to `level + 1`. */
-export function upgradeCost(level: number): number {
-  return Math.round(40 * Math.pow(level, 1.3) + 60);
-}
-
-/** Each level adds a little to everything; level 1000 is about +80% core stats. */
-export function applyLevel(s: TankStats, level: number): TankStats {
-  const k = 1 + (Math.max(1, level) - 1) * 0.0008;
-  const m = 1 + (Math.max(1, level) - 1) * 0.0002;
-  return {
-    ...s,
-    hp: s.hp * k,
-    damage: s.damage * k,
-    pen: s.pen * (1 + (k - 1) * 0.6),
-    reload: s.reload / (1 + (k - 1) * 0.4),
-    hullArmor: { front: s.hullArmor.front * k, side: s.hullArmor.side * k, rear: s.hullArmor.rear * k },
-    turretArmor: { front: s.turretArmor.front * k, side: s.turretArmor.side * k, rear: s.turretArmor.rear * k },
-    speed: s.speed * m,
-    view: s.view * m,
   };
 }
