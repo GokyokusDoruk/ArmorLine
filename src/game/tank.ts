@@ -207,6 +207,22 @@ export class Tank {
     return this.alive && this.reloadLeft <= 0 && this.ammo > 0;
   }
 
+  /** True while the whole clip (or the single shell) is being reloaded. */
+  get fullReloading(): boolean {
+    return this.ammo <= 0 && this.reloadLeft > 0;
+  }
+
+  /**
+   * R key: dump what is left in a clip and start a full clip reload. Does nothing for single-shot guns,
+   * a full clip, or while a full reload is already running.
+   */
+  manualReload(): boolean {
+    if (!this.alive || this.stats.magazine <= 1 || this.ammo >= this.stats.magazine || this.ammo <= 0) return false;
+    this.ammo = 0;
+    this.reloadLeft = this.stats.reload * (this.loaderDamaged ? LOADER_RELOAD_MULT : 1);
+    return true;
+  }
+
   /**
    * Current dispersion cone (radians). It shrinks while you hold still and is zero at full aim,
    * so a fully aimed shot lands exactly on the marker. Artillery keeps a small spread.

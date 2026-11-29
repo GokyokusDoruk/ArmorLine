@@ -12,6 +12,7 @@ export class Input {
   firing = false;
   zoomPressed = false;
   artyPressed = false;
+  reloadPressed = false;
   readonly touch: boolean;
 
   private keys = new Set<string>();
@@ -191,6 +192,7 @@ export class Input {
     if (down) {
       if (k === 'shift' || k === 'z') this.zoomPressed = true;
       if (k === 'e') this.artyPressed = true;
+      if (k === 'r') this.reloadPressed = true;
       if (k === ' ' || k === 'f') this.firing = true;
       this.keys.add(k);
     } else {
@@ -218,6 +220,12 @@ export class Input {
     const z = this.zoomPressed;
     this.zoomPressed = false;
     return z;
+  }
+
+  consumeReload(): boolean {
+    const r = this.reloadPressed;
+    this.reloadPressed = false;
+    return r;
   }
 
   consumeArty(): boolean {

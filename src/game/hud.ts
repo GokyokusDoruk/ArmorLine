@@ -44,6 +44,9 @@ export class Hud {
   readonly fireBtn: HTMLDivElement;
   readonly zoomBtn: HTMLDivElement;
   readonly artyBtn: HTMLDivElement;
+  readonly reloadBtn: HTMLDivElement;
+  private reloadTxt: HTMLDivElement;
+  private retReload: HTMLDivElement;
   readonly menuBtn: HTMLDivElement;
   private timer: HTMLDivElement;
   private teamA: HTMLDivElement;
@@ -83,7 +86,7 @@ export class Hud {
       <div class="feed"></div>
       <div class="tags"></div>
       <div class="floaters"></div>
-      <div class="reticle"><div class="ret-ring"></div><div class="ret-dot"></div><div class="ret-text"></div></div>
+      <div class="reticle"><div class="ret-ring"></div><div class="ret-dot"></div><div class="ret-text"></div><div class="ret-reload"></div></div>
       <div class="callouts"></div>
       <div class="player-panel">
         <div class="modules"></div>
@@ -92,10 +95,12 @@ export class Hud {
         <div class="shield-bar"><div></div></div>
         <div class="hp"><div class="hp-fill"></div><div class="hp-text"></div></div>
         <div class="ammo"></div>
+        <div class="reload-txt"></div>
       </div>
       <div class="btn fire-btn">ATEŞ</div>
       <div class="btn zoom-btn">🔭</div>
       <div class="btn arty-btn">🎯</div>
+      <div class="btn reload-btn" title="Şarjörü doldur (R)">🔄</div>
       <div class="btn menu-btn">☰</div>
       <div class="btn score-btn">📋</div>
       <div class="scoreboard hidden"></div>
@@ -126,6 +131,9 @@ export class Hud {
     this.fireBtn = q('.fire-btn');
     this.zoomBtn = q('.zoom-btn');
     this.artyBtn = q('.arty-btn');
+    this.reloadBtn = q('.reload-btn');
+    this.reloadTxt = q('.reload-txt');
+    this.retReload = q('.ret-reload');
     this.menuBtn = q('.menu-btn');
     this.vignette = q('.vignette');
     this.deadPanel = q('.dead-panel');
@@ -137,6 +145,7 @@ export class Hud {
     this.teamA.innerHTML = tanks.filter((t) => t.spec.team === 0).map(pip).join('');
     this.teamB.innerHTML = tanks.filter((t) => t.spec.team === 1).map(pip).join('');
     this.artyBtn.style.display = player.spec.cls === 'artillery' ? 'flex' : 'none';
+    this.reloadBtn.style.display = player.stats.magazine > 1 ? 'flex' : 'none';
   }
 
   update(f: HudFrame, dt: number, w: number, h: number): void {
@@ -158,9 +167,20 @@ export class Hud {
     this.ammo.innerHTML = ammoHtml;
     this.status.textContent = f.status;
     this.status.style.color = f.statusColor;
-    const reloadTotal = p.ammo > 0 ? p.stats.clipInterval : p.stats.reload;
+    const mult = p.loaderDamaged ? 2 : 1;
+    const reloadTotal = (p.ammo > 0 ? p.stats.clipInterval : p.stats.reload) * mult;
     this.reloadBar.style.width = p.reloadLeft > 0 && reloadTotal > 0 ? `${(1 - p.reloadLeft / reloadTotal) * 100}%` : '100%';
     this.reloadBar.parentElement!.classList.toggle('ready', p.reloadLeft <= 0);
+    // Reload readout: under the HP bar and under the gun marker.
+    const clip = p.stats.magazine > 1;
+    let rl = '';
+    if (p.reloadLeft > 0) rl = `${p.fullReloading ? (clip ? 'Şarjör dolumu' : 'Dolum') : 'Sıradaki'} ${p.reloadLeft.toFixed(1)} sn`;
+    else rl = 'HAZIR';
+    if (clip) rl = `${Math.max(0, p.ammo)}/${p.stats.magazine} · ${rl}`;
+    this.reloadTxt.textContent = rl;
+    this.reloadTxt.classList.toggle('ready', p.reloadLeft <= 0);
+    this.retReload.textContent = p.reloadLeft > 0 ? `${p.reloadLeft.toFixed(1)}s${clip ? ` · ${Math.max(0, p.ammo)}/${p.stats.magazine}` : ''}` : clip ? `${p.ammo}/${p.stats.magazine}` : '';
+    this.reloadBtn.classList.toggle('on', p.fullReloading);
     this.vignette.style.opacity = String(Math.max(0, 0.6 - hpPct) * 1.2);
 
     // Reticle: the dot is the screen center (where you look); the ring is where the gun points,
@@ -173,6 +193,7 @@ export class Hud {
     const oy = f.gunScreen ? f.gunScreen.y - h / 2 : 0;
     ring.style.transform = `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px))`;
     this.reticleText.style.transform = `translate(calc(-50% + ${ox}px), ${oy + ringPx / 2 + 4}px)`;
+    this.retReload.style.transform = `translate(calc(-50% + ${ox}px), ${oy - ringPx / 2 - 20}px)`;
     let col = 'rgba(255,255,255,0.75)';
     let txt = '';
     if (f.analysis) {

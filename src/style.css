@@ -501,3 +501,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   .branch-head .ui-btn { min-height: 44px; }
   .node { flex-basis: 30px; height: 30px; }
 }
+
+/* ---------- reload (R key / 🔄 button) */
+.reload-btn { right: 30px; bottom: calc(200px + var(--safe-b)); width: 56px; height: 56px; font-size: 22px; }
+.reload-btn.on { background: rgba(255, 180, 40, 0.55); border-color: #ffd76a; }
+@media (pointer: fine) { .reload-btn { display: none !important; } }
+.reload-txt { font-size: 11px; font-weight: 800; color: var(--gold); text-shadow: 0 1px 3px #000; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.reload-txt.ready { color: var(--good); }
+.ret-reload { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 900; color: #ffe39a; text-shadow: 0 1px 3px #000;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .reload-btn { right: calc(34px + var(--safe-r)); bottom: calc(208px + var(--safe-b)); width: 60px; height: 60px; }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .reload-btn { right: calc(116px + var(--safe-r)); bottom: calc(96px + var(--safe-b)); }
+}

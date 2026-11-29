@@ -659,8 +659,8 @@ export class App {
   private openHelp(): void {
     const body = `
       <h3>Kontroller</h3>
-      <p><b>Telefon:</b> Sol tarafa dokunup sürükle → sür. Sağ tarafı sürükle → nişan/kamera. ATEŞ → ateş. 🔭 → zoom. 🎯 → topçu görünümü.</p>
-      <p><b>Bilgisayar:</b> WASD → sür. Fare → nişan (ekrana tıkla). Sol tık / Space → ateş. Sağ tık / Shift → zoom. E → topçu görünümü. Esc → fareyi bırak.</p>
+      <p><b>Telefon:</b> Sol tarafa dokunup sürükle → sür. Sağ tarafı sürükle → nişan/kamera. ATEŞ → ateş. 🔭 → zoom. 🎯 → topçu görünümü. 🔄 → şarjörü doldur.</p>
+      <p><b>Bilgisayar:</b> WASD → sür. Fare → nişan (ekrana tıkla). Sol tık / Space → ateş. Sağ tık / Shift → zoom. E → topçu görünümü. R → şarjörü baştan doldur (şarjörlü toplarda). Esc → fareyi bırak.</p>
       <h3>Garaj ve tanklar</h3>
       <p>Garajda 5 slot var; savaşa seçili tankla girersin. Savaşan tank 1 dakika dinlenir. Diğer tanklar Depo'da durur; "Tank değiştir" ile garaja alınır.</p>
       <p>Her ülkenin 5 dalı var: Süper Ağır, Ağır, Orta, Hafif, Topçu. Her dal 50 seviye. Yeni seviyeleri o ülkenin XP kasasıyla Teknoloji ağacından açarsın.</p>
@@ -671,6 +671,8 @@ export class App {
       <p>Puan = hasar + spot hasarının yarısı + asist ve imha bonusu + hayatta kalma + az hasar alma bonusu. Puan kadar XP (galibiyette ×${WIN_MULT}) ve puanın %${COIN_RATE * 100}'i kadar para (galibiyette ×${WIN_MULT}).</p>
       <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Bir maçta en fazla 1 tank ve 3 eşya düşer; hepsi oynadığın tankın ülkesi ve seviyesindedir.</p>
       <h3>Hasar sistemi</h3>
+      <p>Mermi zırhı delemezse hasar vermez. Ön zırhı delemeyen mermi seker. Yan zırh önün yaklaşık %55–60'ı, arka zırh en zayıf taraf: aynı seviyede önden atışların ~%70'i, yandan ~%95'i, arkadan neredeyse hepsi deler.</p>
+      <p>Çarpışma (ram) hasarı ağırlık × hız² ile büyür: ağır ve hızlı tank hafif tanka büyük hasar verir, kendisi az hasar alır. Ön zırh tipi ram gücünü artırır.</p>
       <p>Yakıt deposunu (arka yanlar) delersen tank yanar. Taretin arkasındaki dolum bölmesini delersen rakibin dolum süresi iki katına çıkar. Paleti vurursan palet kopar.</p>`;
     this.openModal('help', '❔ Nasıl oynanır', body + `<h3>Krediler</h3><p>Tank modelleri: Quaternius, "Animated Tank Pack" (CC0).</p>`);
   }

@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RARITIES, rarityIndex, type Rarity } from '../data/rarity';
 import { MAX_TIER, NATIONS, type TankClass } from '../data/tanks';
+import { ramDamage } from './ram';
 import { SLOTS, buildStats, randomItem, type Item } from '../data/items';
 import { Bot, type AiWorld } from './ai';
 import { analyzeShot, chanceColor, resolveHit } from './armor';
@@ -24,6 +25,8 @@ export const MATCH_SECONDS: Record<TeamSize, number> = { 4: 300, 8: 360, 12: 420
 const GRAVITY_ARTY = 30;
 /** Closing speed (units/s) needed before a collision counts as a ram. */
 const RAM_MIN_SPEED = 4;
+/** Zones that count as the front: shells that fail to pen these always bounce. */
+const FRONT_ZONES = new Set<ArmorZone>(['upperFront', 'lowerFront', 'turretFront']);
 /** How long a target spotted by a light tank stays visible to its team. */
 const SPOTTER_SECONDS = 10;
 const ARTY_PITCH = (50 * Math.PI) / 180;
@@ -206,6 +209,7 @@ export class Battle implements AiWorld {
     this.input.bindButton(this.hud.fireBtn, () => (this.input.firing = true), () => (this.input.firing = false));
     this.input.bindButton(this.hud.zoomBtn, () => (this.input.zoomPressed = true));
     this.input.bindButton(this.hud.artyBtn, () => (this.input.artyPressed = true));
+    this.input.bindButton(this.hud.reloadBtn, () => (this.input.reloadPressed = true));
     this.input.bindButton(this.hud.menuBtn, () => this.togglePause());
     this.input.bindButton(this.hud.scoreBtn, () => this.hud.toggleScoreboard(() => this.scoreboard()));
     this.input.onKey('tab', (down) => this.hud.toggleScoreboard(() => this.scoreboard(), down));
@@ -440,11 +444,7 @@ export class Battle implements AiWorld {
         const key = a.id * 1000 + b.id;
         if (closing > RAM_MIN_SPEED && (this.ramCooldown.get(key) ?? 0) <= this.time && a.spec.team !== b.spec.team) {
           this.ramCooldown.set(key, this.time + 0.8);
-          const energy = Math.pow(closing - 2, 1.5) * 6;
-          const frontA = Math.max(0, fa.x * tx + fa.z * tz);
-          const frontB = Math.max(0, -(fb.x * tx + fb.z * tz));
-          const toB = Math.round(energy * a.stats.mass * a.stats.ramPower * (0.4 + 0.6 * frontA) * (1 - 0.5 * frontB));
-          const toA = Math.round(energy * b.stats.mass * b.stats.ramPower * (0.4 + 0.6 * frontB) * (1 - 0.5 * frontA));
+          const { toA, toB } = ramDamage(a, b, closing, fa.x * tx + fa.z * tz, -(fb.x * tx + fb.z * tz));
           const at = a.pos.clone().lerp(b.pos, 0.5);
           at.y += 1.2;
           if (a.alive && b.alive) {
@@ -505,6 +505,10 @@ export class Battle implements AiWorld {
     if (inp.consumeZoom() && p.alive && !this.arty) {
       this.zoomed = !this.zoomed;
       this.resize();
+    }
+    if (inp.consumeReload() && p.manualReload()) {
+      this.hud.callout('ŞARJÖR DOLUYOR', '#ffc531');
+      sfx.click();
     }
     if (inp.consumeArty() && p.alive && p.spec.cls === 'artillery') {
       this.arty = !this.arty;
@@ -738,11 +742,10 @@ export class Battle implements AiWorld {
     const near = this.nearness(point);
     if (target && h && target.alive) {
       const angle = Tank.impactAngle(dir, h.normal);
-      const r = resolveHit(s.pen, s.dmg, h.thickness, angle, ricochetFor(target, h));
+      // A shell that can't pen a front plate bounces off; on the side / rear it is stopped. No pen = no damage.
+      const r = resolveHit(s.pen, s.dmg, h.thickness, angle, ricochetFor(target, h), Math.random, FRONT_ZONES.has(h.zone));
       // Front plates soak damage, the rear takes extra.
       let dmg = Math.round(r.damage * ZONES[h.zone].dmgMult);
-      // HE (artillery) still hurts a bit without penetrating.
-      if (s.splash > 0 && r.result !== 'pen') dmg = Math.max(0, Math.round(s.dmg * 0.35 - h.thickness * 0.8));
       // Module damage: tracks break on any non-ricochet hit; a penetrating rear hit may wreck the engine.
       let module = '';
       if (h.zone === 'track' && r.result !== 'ricochet') {
@@ -1214,3 +1217,4 @@ function botRarity(player: Rarity): Rarity {
   const i = rarityIndex(player) + Math.round((Math.random() - 0.5) * 2.4);
   return RARITIES[Math.max(0, Math.min(RARITIES.length - 1, i))];
 }
+

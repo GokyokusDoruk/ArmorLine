@@ -12,14 +12,15 @@ Telefon öncelikli, tarayıcıda da oynanan 3D tank PvP oyunu. Vite + TypeScript
 - Atış, isabet ve çarpışmalarda tank gövdesi sarsılır, namlu geri teper.
 - 5 ülke (SSCB, Almanya, ABD, İngiltere, Fransa); ülke özellikleri sınıf ve eşya değerleriyle çarpılır.
 - 8 nadirlik: Poor, Common, Uncommon, Rare, Epic, Legendary, Mythic, Divine. Düşme ve mağaza olasılıkları %39/25/15/10/5/3/2/1.
-- Zırh delme, eğimli zırh, sektirme, görüş (spot) sistemi.
+- Zırh delme, eğimli zırh, sektirme, görüş (spot) sistemi. Delemeyen mermi hasar vermez; ön zırhı delemeyen mermi seker. Aynı seviyede önden ~%70, yandan ~%95, arkadan ~%100 delme (`src/game/balance.test.ts` bu bantları korur).
+- Şarjörlü toplarda R (telefonda 🔄) kalan mermileri bırakıp tam dolum başlatır; dolum süresi ve kalan mermi nişangahta ve can barının altında görünür.
 - 8 eşya slotu: Main Gun, Turret, Ön Zırh, Yan Zırh, Engine, Palet, Optik, Kalkan. Eşyalar kendi ülkesinin her sınıfına takılır ama seviyesi tankla aynı olmalı. Toplar Süper Ağır/Ağır/Orta/Hafif tipte, mermisi APCR/AP/HE, tek atış ya da 4–6 mermilik şarjör; zırhlar da 4 tipte ve kalınlaştıkça tankı ağırlaştırıp yavaşlatır. Aynı 5 eşya birleşip bir üst nadirlik olur.
   - Ön Zırh: ram hasarını, ön gövde zırhını ve önden sektirmeyi artırır.
   - Optic: nişangâhta delme olasılığı ve hasar tahmini her zaman yazar; optic ne kadar nadirse tahmin o kadar doğrudur.
 - Nişan: halka namlunun gerçekten baktığı yeri gösterir. Durdukça küçülür, tam nişanda mermi tam halkanın ortasına gider; hareket ederken isabet düşer.
 - Zırh bölgeleri: üst ön plaka eğimli ve daha çok sektirir, alt ön plaka incedir. Ön daha az, arka daha çok hasar alır. Zoom yapınca zayıf noktalar (alt plaka, kupola, motor) renkli görünür.
 - Modül hasarı: palete isabet eden tank 2 saniye hareket edemez (fren yapar). Arkadan delen vuruş %35 ihtimalle motoru bozar, hız maç sonuna kadar yarıya iner.
-- Çarpışma: tanklar iç içe geçmez; duvara hızlı çarpan tank hasar alır; düşmana çarpmak (ram) hasar verir.
+- Çarpışma: tanklar iç içe geçmez; duvara hızlı çarpan tank hasar alır. Ram hasarı ağırlık × bağıl hız² ile büyür; ağır ve hızlı tank hafif tanka büyük hasar verir, kendisi az alır.
 - Hafif tankların gördüğü düşman, takıma 10 saniye görünür kalır.
 - Ödüller: puan = hasar + spot hasarı ×0.5 + asist/imha bonusu + hayatta kalma + az hasar alma. Puan kadar XP (oynanan ülkenin kasasına) ve puanın %15'i kadar para; galibiyette ikisi de ×1.5. Galibiyette %20 eşya / %10 tank, mağlubiyette %10 eşya / %5 tank şansı; maç başına en fazla 1 tank ve 3 eşya, hepsi oynanan tankın ülkesi ve seviyesinde.
 - Mağaza 15 dakikada bir yenilenir: garajdaki tankların seviyesi ve 3 üst seviyesi için 8 eşya ve 2 tank. Satış fiyatı mağaza fiyatının %25'i.
