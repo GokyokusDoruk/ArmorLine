@@ -219,7 +219,7 @@ describe('rewards', () => {
     expect(r.grantedTank && depotTanks(p).includes(r.grantedTank)).toBe(true);
     // Loss chances are lower than win chances (zero-score match: no score bonus).
     const zero = { ...base, damage: 0, spotDamage: 0, kills: 0, assists: 0, survived: false, damageTaken: 1500 };
-    const lossNone = rollRewards(zero, played, () => 0.15);
+    const lossNone = rollRewards(zero, played, () => 0.2);
     expect(lossNone.items.length).toBe(0);
     expect(lossNone.tank).toBeUndefined();
   });
@@ -260,13 +260,13 @@ describe('score drop bonus', () => {
     expect(scoreDropBonus(99999, 1)).toBeCloseTo(0.15);
     // Same score is worth less at a high level, where damage numbers are bigger.
     expect(scoreDropBonus(3000, 30)).toBeLessThan(scoreDropBonus(3000, 1));
-    expect(itemDropChance(true, 5000, 1)).toBeCloseTo(0.35);
-    expect(itemDropChance(false, 0, 1)).toBeCloseTo(0.1);
+    expect(itemDropChance(true, 5000, 1)).toBeCloseTo(0.4);
+    expect(itemDropChance(false, 0, 1)).toBeCloseTo(0.15);
   });
   it('a high score can drop items a low score would not', () => {
     const played = { nation: 'usa' as const, cls: 'medium' as const, level: 1 };
     const base: MatchStats = { win: false, damage: 0, spotDamage: 0, kills: 0, assists: 0, survived: false, damageTaken: 1500, maxHp: 1500, level: 1 };
-    const roll = () => 0.15; // above the 10% loss chance, below 10% + bonus
+    const roll = () => 0.2; // above the 15% loss chance, below 15% + bonus
     expect(rollRewards(base, played, roll).items.length).toBe(0);
     expect(rollRewards({ ...base, damage: 4000 }, played, roll).items.length).toBeGreaterThan(0);
   });
