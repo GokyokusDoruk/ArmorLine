@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { CLASSES, type TankClass } from '../data/tanks';
+/** The 4 mesh files; game classes map onto these in tankModel.ts (MODEL_OF). */
+export const MODEL_KEYS = ['heavy', 'mobile', 'sniper', 'artillery'] as const;
+export type ModelKey = (typeof MODEL_KEYS)[number];
 import heavyUrl from '../assets/models/heavy.glb?url';
 import mobileUrl from '../assets/models/mobile.glb?url';
 import sniperUrl from '../assets/models/sniper.glb?url';
@@ -12,7 +14,7 @@ import artilleryUrl from '../assets/models/artillery.glb?url';
  * Each file is normalized once into a template: forward = +Z, sitting on y = 0, scaled to the class length,
  * with the turret and gun moved under pivot groups so the game can traverse and elevate them.
  */
-const URLS: Record<TankClass, string> = {
+const URLS: Record<ModelKey, string> = {
   heavy: heavyUrl,
   mobile: mobileUrl,
   sniper: sniperUrl,
@@ -20,7 +22,7 @@ const URLS: Record<TankClass, string> = {
 };
 
 /** Max hull length and width per class in game units; the model keeps its proportions and fits inside. */
-const TARGET: Record<TankClass, { L: number; W: number }> = {
+const TARGET: Record<ModelKey, { L: number; W: number }> = {
   heavy: { L: 7.2, W: 4.0 },
   mobile: { L: 5.8, W: 3.1 },
   sniper: { L: 6.8, W: 3.4 },
@@ -47,15 +49,15 @@ export interface TankTemplate {
   measure: ModelMeasure;
 }
 
-const templates: Partial<Record<TankClass, TankTemplate>> = {};
+const templates: Partial<Record<ModelKey, TankTemplate>> = {};
 if (import.meta.env.DEV) (window as unknown as { __tankTemplates: typeof templates }).__tankTemplates = templates;
 let loading: Promise<boolean> | null = null;
 
 export function modelsReady(): boolean {
-  return CLASSES.every((c) => templates[c]);
+  return MODEL_KEYS.every((c) => templates[c]);
 }
 
-export function getTemplate(cls: TankClass): TankTemplate | undefined {
+export function getTemplate(cls: ModelKey): TankTemplate | undefined {
   return templates[cls];
 }
 
@@ -64,7 +66,7 @@ export function loadTankModels(): Promise<boolean> {
   if (!loading) {
     const loader = new GLTFLoader();
     loading = Promise.all(
-      CLASSES.map(async (cls) => {
+      MODEL_KEYS.map(async (cls) => {
         const gltf = await loader.loadAsync(URLS[cls]);
         templates[cls] = normalize(gltf.scene, gltf.animations, cls);
       }),
@@ -103,7 +105,7 @@ function boxOf(o: THREE.Object3D): THREE.Box3 {
   return out;
 }
 
-function normalize(src: THREE.Group, clips: THREE.AnimationClip[], cls: TankClass): TankTemplate {
+function normalize(src: THREE.Group, clips: THREE.AnimationClip[], cls: ModelKey): TankTemplate {
   const root = new THREE.Group();
   const orient = new THREE.Group();
   root.add(orient);
@@ -180,7 +182,7 @@ function normalize(src: THREE.Group, clips: THREE.AnimationClip[], cls: TankClas
 }
 
 /** A fresh copy of a template (skinned meshes need SkeletonUtils, not Object3D.clone). */
-export function cloneTemplate(cls: TankClass): { root: THREE.Object3D; clips: THREE.AnimationClip[] } | null {
+export function cloneTemplate(cls: ModelKey): { root: THREE.Object3D; clips: THREE.AnimationClip[] } | null {
   const t = templates[cls];
   if (!t) return null;
   return { root: SkeletonUtils.clone(t.scene), clips: t.clips };

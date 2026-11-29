@@ -4,10 +4,11 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RARITIES, rarityIndex, type Rarity } from '../data/rarity';
-import { NATIONS, WEAPONS, applyLevel, applyWeapon, baseTankStats, type TankClass } from '../data/tanks';
+import { MAX_TIER, NATIONS, type TankClass } from '../data/tanks';
+import { SLOTS, buildStats, randomItem, type Item } from '../data/items';
 import { Bot, type AiWorld } from './ai';
 import { analyzeShot, chanceColor, resolveHit } from './armor';
-import { OPTIC_ERROR, shieldPowerFor } from '../data/parts';
+import { OPTIC_ERROR } from '../data/items';
 import { sfx } from './audio';
 import { Fx } from './fx';
 import { Hud } from './hud';
@@ -23,7 +24,7 @@ export const MATCH_SECONDS: Record<TeamSize, number> = { 4: 300, 8: 360, 12: 420
 const GRAVITY_ARTY = 30;
 /** Closing speed (units/s) needed before a collision counts as a ram. */
 const RAM_MIN_SPEED = 4;
-/** How long a target spotted by a Mobil tank stays visible to its team. */
+/** How long a target spotted by a light tank stays visible to its team. */
 const SPOTTER_SECONDS = 10;
 const ARTY_PITCH = (50 * Math.PI) / 180;
 
@@ -36,10 +37,10 @@ function artillerySpeed(from: THREE.Vector3, target: THREE.Vector3, pitch: numbe
   if (x < 2 || den <= 0) return null;
   return Math.sqrt((GRAVITY_ARTY * x * x) / den);
 }
-/** Class mix for a team of `n`: ~40% Tank, the rest split between Mobil, Sniper and Artillery. */
+/** Class mix for a team of `n`: mediums and heavies up front, a light scout and artillery in every group of 6. */
 function lineupFor(n: number): TankClass[] {
   const out: TankClass[] = [];
-  const order: TankClass[] = ['heavy', 'mobile', 'heavy', 'sniper', 'artillery', 'heavy', 'mobile', 'sniper', 'heavy', 'artillery', 'mobile', 'heavy'];
+  const order: TankClass[] = ['heavy', 'light', 'medium', 'superheavy', 'artillery', 'medium', 'heavy', 'light', 'medium', 'superheavy', 'artillery', 'medium'];
   for (let i = 0; i < n; i++) out.push(order[i % order.length]);
   return out;
 }
@@ -58,6 +59,10 @@ export interface BattleResult {
   kills: number;
   assists: number;
   survived: boolean;
+  /** Damage dealt by teammates to enemies you spotted first (filled in by the spotting system). */
+  spotDamage: number;
+  damageTaken: number;
+  maxHp: number;
   scoreboard: ScoreRow[];
   teamSize: TeamSize;
 }
@@ -65,7 +70,6 @@ export interface BattleResult {
 export interface PlayerLoadout {
   spec: Omit<TankSpec, 'team' | 'name' | 'isPlayer'>;
   name: string;
-  level: number;
 }
 
 interface Shell {
@@ -165,11 +169,15 @@ export class Battle implements AiWorld {
           const cls = team === 0 ? lineup[i - 1] : lineup[i];
           const nation = NATIONS[Math.floor(Math.random() * NATIONS.length)];
           const rarity = botRarity(pr);
-          const level = Math.max(1, Math.round(loadout.level * (0.85 + Math.random() * 0.3)));
-          const weapon = WEAPONS[Math.floor(Math.random() * WEAPONS.length)];
-          let stats = applyWeapon(applyLevel(baseTankStats(nation, cls, rarity), level), weapon, nation);
-          if (Math.random() < 0.5) stats = { ...stats, shieldPower: shieldPowerFor(rarity) };
-          spec = { name: names[ni++ % names.length], nation, cls, rarity, stats, team };
+          // Matchmaking: bots are within ±3 levels of the player.
+          const level = Math.max(1, Math.min(MAX_TIER, loadout.spec.level + Math.round((Math.random() - 0.5) * 6.99)));
+          const items: Item[] = [];
+          for (const slot of SLOTS) {
+            if (slot === 'shield' && Math.random() < 0.5) continue;
+            items.push(randomItem(nation, level, botRarity(pr), Math.random, slot));
+          }
+          const stats = buildStats(nation, cls, level, rarity, items);
+          spec = { name: names[ni++ % names.length], nation, cls, rarity, level, stats, team };
         }
         const t = new Tank(spec);
         this.tanks.push(t);
@@ -221,7 +229,7 @@ export class Battle implements AiWorld {
       members.forEach((t, i) => {
         const fx = members.length === 1 ? 0 : (i / (members.length - 1)) * 2 - 1;
         const x = fx * spread * s;
-        const back = t.spec.cls === 'artillery' ? 8 : t.spec.cls === 'sniper' ? 4 : 0;
+        const back = t.spec.cls === 'artillery' ? 8 : t.spec.cls === 'medium' ? 4 : 0;
         const z = (half - SPAWN_DEPTH + 8 + back) * s;
         t.pos.set(x, heightAt(x, z), z);
         t.yaw = team === 0 ? 0 : Math.PI;
@@ -271,10 +279,10 @@ export class Battle implements AiWorld {
           const d = a.pos.distanceTo(e.pos);
           if (d > a.stats.view) continue;
           if (d < 14 || lineOfSight(a.eye(_v1), _v2)) {
-            // Spotters (Mobil) keep what they see lit up for the whole team for 10 s.
-            const until = this.time + (a.spec.cls === 'mobile' ? SPOTTER_SECONDS : 2.5);
+            // Light tanks keep what they see lit up for the whole team for 10 s.
+            const until = this.time + (a.spec.cls === 'light' ? SPOTTER_SECONDS : 2.5);
             if (until > (this.visibleUntil[team].get(e.id) ?? 0)) this.visibleUntil[team].set(e.id, until);
-            if (a.spec.cls === 'mobile') break;
+            if (a.spec.cls === 'light') break;
           }
         }
       }
@@ -879,6 +887,9 @@ export class Battle implements AiWorld {
       kills: this.player.kills,
       assists: this.player.assists,
       survived: this.player.alive,
+      spotDamage: 0,
+      damageTaken: Math.round(this.player.stats.hp - Math.max(0, this.player.hp)),
+      maxHp: Math.round(this.player.stats.hp),
       scoreboard: this.scoreboard(),
       teamSize: this.teamSize,
     };

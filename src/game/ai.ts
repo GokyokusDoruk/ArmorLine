@@ -1,3 +1,4 @@
+import type { TankClass } from '../data/tanks';
 import * as THREE from 'three';
 import { Tank, wrapAngle } from './tank';
 import { ARENA_HALF, blockedAt, lineOfSight } from './world';
@@ -81,7 +82,7 @@ export class Bot {
   private pickGoal(w: AiWorld): void {
     const t = this.tank;
     const dirToEnemy = t.spec.team === 0 ? 1 : -1; // team 0 spawns at -z
-    const cls = t.spec.cls;
+    const cls = roleOf(t.spec.cls);
     const e = this.target;
     if (cls === 'artillery') {
       // Stay back, drift sideways a bit.
@@ -136,7 +137,7 @@ export class Bot {
     }
     const e = this.target;
     const holding =
-      e && e.alive && t.spec.cls !== 'mobile' && t.pos.distanceTo(e.pos) < (t.spec.cls === 'heavy' ? 45 : 85) && t.reloadLeft < 1.5;
+      e && e.alive && roleOf(t.spec.cls) !== 'mobile' && t.pos.distanceTo(e.pos) < (roleOf(t.spec.cls) === 'heavy' ? 45 : 85) && t.reloadLeft < 1.5;
     if (dist < 4 || holding) {
       t.throttle = 0;
       t.steer = 0;
@@ -203,8 +204,23 @@ export class Bot {
     const dist = t.pos.distanceTo(e.pos);
     const los = lineOfSight(t.muzzle(_a), _b);
     const facing = Math.abs(wrapAngle(t.aimYaw - t.turretYaw)) < 0.05;
-    const mobile = t.spec.cls === 'mobile';
+    const mobile = t.spec.cls === 'light';
     const needAim = mobile ? 0.35 : dist > 50 ? 0.8 : 0.5 + (1 - this.skill) * 0.2;
     t.wantFire = los && facing && t.aim >= needAim && t.canFire();
+  }
+}
+
+/** Bot behaviour per class: heavies brawl, mediums keep mid range ("sniper"), lights scout ("mobile"). */
+function roleOf(cls: TankClass): 'heavy' | 'mobile' | 'sniper' | 'artillery' {
+  switch (cls) {
+    case 'superheavy':
+    case 'heavy':
+      return 'heavy';
+    case 'light':
+      return 'mobile';
+    case 'medium':
+      return 'sniper';
+    case 'artillery':
+      return 'artillery';
   }
 }

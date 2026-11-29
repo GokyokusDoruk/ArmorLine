@@ -364,7 +364,7 @@ export class Hud {
 }
 
 function clsGlyph(t: Tank): string {
-  return { heavy: '▮', mobile: '➤', sniper: '✛', artillery: '◎' }[t.spec.cls];
+  return { superheavy: '■', heavy: '▮', medium: '✛', light: '➤', artillery: '◎' }[t.spec.cls];
 }
 
 export function rarityColorHex(t: Tank): string {

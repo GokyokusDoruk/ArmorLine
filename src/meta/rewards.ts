@@ -1,60 +1,112 @@
-import { RARITY_INFO } from '../data/rarity';
-import type { Part } from '../data/parts';
-import { randomPart, randomTank, type OwnedTank, type Profile } from './profile';
+import { rollRarity, type Rarity } from '../data/rarity';
+import { levelScale, type Nation, type TankClass } from '../data/tanks';
+import { randomItem, type Item } from '../data/items';
+import { grantTank, type OwnedTank, type Profile } from './profile';
 
+/** Chance of a drop at the end of a match. At most 1 tank and 3 items per match. */
 export const DROP_CHANCE = {
   tank: { win: 0.1, loss: 0.05 },
-  part: { win: 0.15, loss: 0.1 },
+  item: { win: 0.2, loss: 0.1 },
 };
+export const MAX_ITEM_DROPS = 3;
 
-/** Coins per point of damage dealt. Wins pay double. */
-export const COINS_PER_DAMAGE = 0.5;
-/** Bonus coins per kill and per assist (also doubled on a win). */
-export const COINS_PER_KILL = 300;
-export const COINS_PER_ASSIST = 120;
+/**
+ * Match score. Flat bonuses grow with the tank's level like damage does, so every level pays the same share.
+ * XP = score (×1.5 on a win). Coins = 15% of the score (×1.5 on a win).
+ */
+export const SCORE = {
+  perDamage: 1,
+  perSpotDamage: 0.5,
+  perAssist: 150,
+  perKill: 300,
+  survive: 250,
+  /** Max bonus for taking little damage (less than 30% of max HP). */
+  lowDamage: 200,
+  lowDamageShare: 0.3,
+};
+export const WIN_MULT = 1.5;
+export const COIN_RATE = 0.15;
+
+export interface MatchStats {
+  win: boolean;
+  damage: number;
+  spotDamage: number;
+  kills: number;
+  assists: number;
+  survived: boolean;
+  damageTaken: number;
+  maxHp: number;
+  level: number;
+}
+
+export interface ScoreLine {
+  label: string;
+  points: number;
+}
+
+export function scoreMatch(m: MatchStats): { lines: ScoreLine[]; total: number } {
+  const k = levelScale(m.level);
+  const taken = m.maxHp > 0 ? m.damageTaken / m.maxHp : 1;
+  const lowDmg = m.survived && taken < SCORE.lowDamageShare ? Math.round(SCORE.lowDamage * k * (1 - taken / SCORE.lowDamageShare)) : 0;
+  const lines: ScoreLine[] = [
+    { label: 'Hasar', points: Math.round(m.damage * SCORE.perDamage) },
+    { label: 'Spot hasarı', points: Math.round(m.spotDamage * SCORE.perSpotDamage) },
+    { label: `Asist ×${m.assists}`, points: Math.round(m.assists * SCORE.perAssist * k) },
+    { label: `İmha ×${m.kills}`, points: Math.round(m.kills * SCORE.perKill * k) },
+    { label: 'Hayatta kaldın', points: m.survived ? Math.round(SCORE.survive * k) : 0 },
+    { label: 'Az hasar aldın', points: lowDmg },
+  ];
+  return { lines, total: lines.reduce((s, l) => s + l.points, 0) };
+}
 
 export interface BattleReward {
   win: boolean;
-  damage: number;
-  kills: number;
-  assists: number;
+  score: number;
+  lines: ScoreLine[];
+  xp: number;
   coins: number;
-  tank?: OwnedTank;
-  /** Set when the dropped tank was a duplicate and got converted to coins. */
-  duplicateCoins?: number;
-  part?: Part;
+  nation: Nation;
+  items: Item[];
+  tank?: { nation: Nation; cls: TankClass; level: number; rarity: Rarity };
+  /** Set by applyReward. */
+  grantedTank?: OwnedTank;
 }
 
+/** Rolls the reward for the tank that was played. Drops are of that tank's nation and level. */
 export function rollRewards(
-  win: boolean,
-  damage: number,
+  m: MatchStats,
+  played: { nation: Nation; cls: TankClass; level: number },
   rand: () => number = Math.random,
-  kills = 0,
-  assists = 0,
 ): BattleReward {
-  const base = damage * COINS_PER_DAMAGE + kills * COINS_PER_KILL + assists * COINS_PER_ASSIST;
-  const coins = Math.round(base * (win ? 2 : 1));
-  const r: BattleReward = { win, damage, kills, assists, coins };
-  if (rand() < (win ? DROP_CHANCE.tank.win : DROP_CHANCE.tank.loss)) r.tank = randomTank(rand);
-  if (rand() < (win ? DROP_CHANCE.part.win : DROP_CHANCE.part.loss)) r.part = randomPart(rand);
+  const { lines, total } = scoreMatch(m);
+  const mult = m.win ? WIN_MULT : 1;
+  const r: BattleReward = {
+    win: m.win,
+    score: total,
+    lines,
+    xp: Math.round(total * mult),
+    coins: Math.round(total * COIN_RATE * mult),
+    nation: played.nation,
+    items: [],
+  };
+  if (rand() < (m.win ? DROP_CHANCE.item.win : DROP_CHANCE.item.loss)) {
+    const x = rand();
+    const count = x < 0.08 ? 3 : x < 0.3 ? 2 : 1;
+    for (let i = 0; i < Math.min(MAX_ITEM_DROPS, count); i++) r.items.push(randomItem(played.nation, played.level, rollRarity(rand), rand));
+  }
+  if (rand() < (m.win ? DROP_CHANCE.tank.win : DROP_CHANCE.tank.loss)) {
+    r.tank = { nation: played.nation, cls: played.cls, level: played.level, rarity: rollRarity(rand) };
+  }
   return r;
 }
 
-/** Applies a reward to the profile. Exact duplicate tanks become coins. */
-export function applyReward(p: Profile, r: BattleReward): void {
+/** Applies a reward: coins, the nation's XP pool, items to the parts list, a dropped tank to the depot. */
+export function applyReward(p: Profile, r: BattleReward, damage: number): void {
   p.coins += r.coins;
+  p.xp[r.nation] += r.xp;
   p.stats.battles += 1;
   if (r.win) p.stats.wins += 1;
-  p.stats.damage += r.damage;
-  if (r.tank) {
-    const t = r.tank;
-    const dup = p.tanks.some((x) => x.nation === t.nation && x.cls === t.cls && x.rarity === t.rarity);
-    if (dup) {
-      r.duplicateCoins = RARITY_INFO[t.rarity].price;
-      p.coins += r.duplicateCoins;
-    } else {
-      p.tanks.push(t);
-    }
-  }
-  if (r.part) p.parts.push(r.part);
+  p.stats.damage += damage;
+  p.items.push(...r.items);
+  if (r.tank) r.grantedTank = grantTank(p, r.tank.nation, r.tank.cls, r.tank.level, r.tank.rarity);
 }

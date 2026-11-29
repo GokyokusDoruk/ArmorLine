@@ -456,3 +456,48 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .joy-hint span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 10px; }
 @keyframes hintfade { 0%, 70% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @media (pointer: fine) { .joy-hint { display: none !important; } }
+
+/* ---------- garage slots, depot, tank detail, tech tree, score (tech tree update) */
+.xp { color: #9ad0ff; font-weight: 900; font-size: 0.85em; }
+.pc-lv { font-size: 11px; font-weight: 800; color: var(--neon2); margin-left: 4px; }
+.gslots .gcard { width: 112px; }
+.gcard.empty { border: 2px dashed var(--line); justify-content: center; min-height: 104px; box-shadow: none; }
+.tc-cd { font-size: 11px; font-weight: 800; color: var(--gold); min-height: 0; }
+.actions.actions3 { grid-template-columns: 1fr 1fr 1fr; }
+.merge-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; margin: 8px 0;
+  padding: 8px 10px; border: 1px solid var(--gold); border-radius: 12px; background: rgba(255, 197, 49, 0.08); font-weight: 700; font-size: 13px; }
+.tank-offer { align-items: flex-start; }
+.tank-offer .drop-img { margin: 2px 0 4px; max-width: 100%; }
+.tdetail { text-align: center; }
+.tdetail-img { width: 100%; max-width: 420px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px; border: 3px solid var(--rc);
+  background: #fff; display: block; margin: 0 auto 8px; box-shadow: 0 0 24px rgba(0, 0, 0, 0.6); }
+.tdetail-meta { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; font-size: 14px; }
+.titems { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; margin: 10px 0 12px; }
+.titem { display: flex; align-items: center; gap: 10px; text-align: left; background: var(--panel2); border: 1px solid var(--rc);
+  box-shadow: inset 4px 0 0 var(--rc); border-radius: 12px; padding: 8px 10px; min-height: 52px; }
+.titem-txt { display: flex; flex-direction: column; min-width: 0; }
+.titem-txt small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-xp { margin: 8px 0 4px; font-size: 14px; }
+.branch { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; margin-top: 8px; }
+.branch-head { display: flex; align-items: center; gap: 10px; }
+.branch-head > div { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.branch-head small { color: var(--muted); font-size: 12px; }
+.branch-head .ui-btn { white-space: nowrap; font-size: 12px; }
+.branch-img { width: 64px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; background: #fff; flex-shrink: 0; }
+.nodes { display: flex; gap: 4px; overflow-x: auto; padding: 8px 0 2px; touch-action: pan-x; scrollbar-width: thin; }
+.node { flex: 0 0 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800;
+  background: rgba(255, 255, 255, 0.05); color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.1); }
+.node.mk { border-color: rgba(255, 197, 49, 0.5); }
+.node.open { background: rgba(51, 170, 255, 0.25); color: #fff; }
+.node.own { background: #1d5fd0; color: #fff; border-color: #6fb6ff; }
+.node.next { border: 2px dashed var(--gold); color: var(--gold); }
+.score-box { max-width: 360px; margin: 8px auto; text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.score-line { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
+.score-line span { color: var(--muted); }
+.score-line.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; font-size: 15px; }
+.score-line.total span { color: var(--text); font-weight: 800; }
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .gslots .gcard { width: 108px; }
+  .branch-head .ui-btn { min-height: 44px; }
+  .node { flex-basis: 30px; height: 30px; }
+}
