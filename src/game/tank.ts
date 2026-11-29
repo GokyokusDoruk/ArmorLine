@@ -60,8 +60,6 @@ export const FIRE_DPS = 0.025;
 export const FIRE_SECONDS = 5;
 /** A penetrating hit on the loader (turret rear) doubles reload time for the rest of the match. */
 export const LOADER_RELOAD_MULT = 2;
-/** Assists count damage dealt within this many seconds before the kill. */
-export const ASSIST_WINDOW = 20;
 
 /** Chance that a penetrating rear hit damages the engine. */
 export const ENGINE_DAMAGE_CHANCE = 0.35;
@@ -137,6 +135,8 @@ export class Tank {
   /** Which track is broken (visual), if any. */
   brokenTrack: 'left' | 'right' | null = null;
   assists = 0;
+  /** Damage teammates dealt to enemies this tank spotted first (while they stayed visible). */
+  spotDamage = 0;
   /** Enemy tanks that damaged us and when (for assists). */
   readonly damageLog = new Map<Tank, number>();
   /** Visual shake of the hull: amplitude along local x/z and time since it started. */
@@ -495,11 +495,11 @@ export class Tank {
       this.burnTimer = 0;
       setDestroyedLook(this.model);
       // Kill goes to the enemy that dealt the final damage (or the last one who hit us, e.g. after a wall crash);
-      // anyone else who hurt us recently gets an assist.
+      // every other enemy that damaged us at least once this match gets an assist.
       const killer = enemy ? from : [...this.damageLog.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
       if (killer) killer.kills += 1;
-      for (const [t, when] of this.damageLog) {
-        if (t !== killer && this.time - when <= ASSIST_WINDOW) t.assists += 1;
+      for (const t of this.damageLog.keys()) {
+        if (t !== killer) t.assists += 1;
       }
       return true;
     }

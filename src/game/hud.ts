@@ -157,7 +157,7 @@ export class Hud {
       el?.classList.toggle('dead', !t.alive);
     }
     const p = f.player;
-    this.dmg.textContent = `Hasar ${Math.round(p.damageDealt)}`;
+    this.dmg.textContent = `Hasar ${Math.round(p.damageDealt)}${p.spotDamage > 0 ? ` · Spot ${Math.round(p.spotDamage)}` : ''}`;
     const hpPct = p.hp / p.stats.hp;
     this.hpBar.style.width = `${hpPct * 100}%`;
     this.hpBar.style.background = hpPct > 0.5 ? '#33d6ff' : hpPct > 0.25 ? '#ffc531' : '#ff3b3b';

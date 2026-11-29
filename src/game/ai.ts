@@ -8,7 +8,8 @@ export interface AiWorld {
   /** Is `t` currently visible to team `team`? */
   visibleTo(team: 0 | 1, t: Tank): boolean;
   /** Elevation needed for an artillery shell to land at `target`. */
-  artilleryPitch(from: THREE.Vector3, target: THREE.Vector3, speed: number): number | null;
+  /** Fixed lob elevation if `target` is within `range` of `from`, else null. */
+  artilleryPitch(from: THREE.Vector3, target: THREE.Vector3, range: number): number | null;
   time: number;
 }
 
@@ -189,7 +190,7 @@ export class Bot {
     if (t.spec.cls === 'artillery') {
       // lead the target a little
       _b.addScaledVector(e.forward, e.speed * 1.2);
-      const pitch = w.artilleryPitch(t.muzzle(_a), _b, t.stats.shellSpeed);
+      const pitch = w.artilleryPitch(t.muzzle(_a), _b, t.stats.artyRange);
       t.aimYaw = Math.atan2(_b.x - t.pos.x, _b.z - t.pos.z) + Math.sin(this.wobble * 1.3) * sway;
       if (pitch === null) return;
       t.artyTarget = _b.clone();
