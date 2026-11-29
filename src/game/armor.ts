@@ -55,6 +55,24 @@ export interface ResolvedHit {
   damage: number;
 }
 
+/**
+ * Outcome of one shell. Steep hits can bounce on any face. A shell that fails to penetrate a FRONT plate
+ * always bounces off (ricochet, 0 damage); on the side / rear it is simply stopped (blocked, 0 damage).
+ */
+export function penOutcome(
+  pen: number,
+  thickness: number,
+  angleDeg: number,
+  ricochetStat: number,
+  front: boolean,
+  rand: () => number = Math.random,
+): HitResult {
+  if (rand() < ricochetChance(pen, thickness, angleDeg, ricochetStat)) return 'ricochet';
+  const penRoll = pen * (1 - ROLL + rand() * ROLL * 2);
+  if (penRoll < effectiveArmor(thickness, angleDeg)) return front ? 'ricochet' : 'blocked';
+  return 'pen';
+}
+
 export function resolveHit(
   pen: number,
   damage: number,
@@ -62,11 +80,11 @@ export function resolveHit(
   angleDeg: number,
   ricochetStat: number,
   rand: () => number = Math.random,
+  front = false,
 ): ResolvedHit {
-  if (rand() < ricochetChance(pen, thickness, angleDeg, ricochetStat)) return { result: 'ricochet', damage: 0 };
-  const roll = (x: number) => x * (1 - ROLL + rand() * ROLL * 2);
-  if (roll(pen) < effectiveArmor(thickness, angleDeg)) return { result: 'blocked', damage: 0 };
-  return { result: 'pen', damage: Math.round(roll(damage)) };
+  const result = penOutcome(pen, thickness, angleDeg, ricochetStat, front, rand);
+  if (result !== 'pen') return { result, damage: 0 };
+  return { result, damage: Math.round(damage * (1 - ROLL + rand() * ROLL * 2)) };
 }
 
 /** Red (can't pen) → yellow → green (sure pen). */

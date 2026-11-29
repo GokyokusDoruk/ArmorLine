@@ -76,6 +76,9 @@ export class Bot {
     if (best) {
       this.blind = 0;
       this.lastSeen = best.pos.clone();
+    } else if (t.ammo < t.stats.magazine) {
+      // Nothing in sight: top up a half-empty clip (same as the player's R key).
+      t.manualReload();
     }
   }
 

@@ -78,7 +78,7 @@ export function itemKey(it: Item): string {
 // ------------------------------------------------------------------ guns
 
 /** Medium, AP, single-shot gun at level 1 before rarity. */
-const GUN_BASE = { damage: 240, pen: 150, reload: 5 };
+const GUN_BASE = { damage: 240, pen: 170, reload: 5 };
 
 const GUN_WEIGHT: Record<Weight, { damage: number; pen: number; reload: number; aim: number; shell: number; clipGap: number }> = {
   superheavy: { damage: 1.9, pen: 1.15, reload: 2.1, aim: 1.25, shell: 0.95, clipGap: 1.5 },
@@ -90,7 +90,7 @@ const GUN_WEIGHT: Record<Weight, { damage: number; pen: number; reload: number; 
 const GUN_AMMO: Record<Ammo, { damage: number; pen: number; shell: number }> = {
   high: { damage: 0.8, pen: 1.3, shell: 1.25 },
   mid: { damage: 1, pen: 1, shell: 1 },
-  low: { damage: 1.35, pen: 0.55, shell: 0.9 },
+  low: { damage: 1.35, pen: 0.68, shell: 0.9 },
 };
 
 export interface GunNumbers {
@@ -136,7 +136,7 @@ export function gunNumbers(it: Item): GunNumbers {
 /** Plate thickness (mm) at level 1 before class / nation / rarity. */
 const PLATE_MM: Record<'front' | 'side', Record<Weight, number>> = {
   front: { superheavy: 210, heavy: 150, medium: 100, light: 60 },
-  side: { superheavy: 125, heavy: 90, medium: 60, light: 35 },
+  side: { superheavy: 115, heavy: 84, medium: 56, light: 33 },
 };
 /** Plate weight in tons at level 1. */
 const PLATE_TONS: Record<'front' | 'side', Record<Weight, number>> = {
