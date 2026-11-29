@@ -673,7 +673,7 @@ export class App {
       <p>Topçu görünümünde hedef haritanın her yerine kaydırılabilir; atış menzili tanka bağlıdır (sarı daire), seviyeyle artar.</p>
       <h3>Ödüller</h3>
       <p>Puan = hasar + spot hasarının yarısı + asist ve imha bonusu + hayatta kalma + az hasar alma bonusu. Puan kadar XP (galibiyette ×${WIN_MULT}) ve puanın %${COIN_RATE * 100}'i kadar para (galibiyette ×${WIN_MULT}).</p>
-      <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Bir maçta en fazla 1 tank ve 3 eşya düşer; hepsi oynadığın tankın ülkesi ve seviyesindedir.</p>
+      <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Maç puanın her 1000 puanda (seviyeyle büyür) eşya şansını +%3 artırır, en fazla +%15. Bir maçta en fazla 1 tank ve 3 eşya düşer; hepsi oynadığın tankın ülkesi ve seviyesindedir.</p>
       <h3>Hasar sistemi</h3>
       <p>Mermi zırhı delemezse hasar vermez. Ön zırhı delemeyen mermi seker. Yan zırh önün yaklaşık %55–60'ı, arka zırh en zayıf taraf: aynı seviyede önden atışların ~%70'i, yandan ~%95'i, arkadan neredeyse hepsi deler.</p>
       <p>Çarpışma (ram) hasarı ağırlık × hız² ile büyür: ağır ve hızlı tank hafif tanka büyük hasar verir, kendisi az hasar alır. Ön zırh tipi ram gücünü artırır.</p>
@@ -761,6 +761,7 @@ export class App {
           <div class="score-line total"><span>Toplam puan</span><b>${rw.score.toLocaleString('tr-TR')}</b></div>
         </div>
         <div class="res-coins">+${xpText(rw.xp)} <small>${NATION_INFO[rw.nation].name}</small> · +${coins(rw.coins)}${mult}</div>
+        <div class="res-break hint">Eşya düşme şansı %${Math.round(rw.itemChance * 100)}${rw.scoreBonus > 0 ? ` <b class="bonus">(puan bonusu +%${Math.round(rw.scoreBonus * 100)})</b>` : ''} · Tank %${Math.round((r.win ? DROP_CHANCE.tank.win : DROP_CHANCE.tank.loss) * 100)}</div>
         <div class="drops">${drops.length ? drops.join('') : '<p class="hint">Bu sefer tank ya da eşya düşmedi.</p>'}</div>
         ${r.scoreboard.length ? `<details class="res-board"><summary>Oyun tablosu (${r.teamSize}v${r.teamSize})</summary>${scoreboardHtml(r.scoreboard)}</details>` : ''}
         <button class="battle-btn" data-again>GARAJA DÖN</button>

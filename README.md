@@ -23,7 +23,7 @@ Telefon öncelikli, tarayıcıda da oynanan 3D tank PvP oyunu. Vite + TypeScript
 - Çarpışma: tanklar iç içe geçmez; duvara hızlı çarpan tank hasar alır. Ram hasarı ağırlık × bağıl hız² ile büyür; ağır ve hızlı tank hafif tanka büyük hasar verir, kendisi az alır.
 - Her tank spot atar; görülen düşman takıma sınıfa göre görünür kalır (Hafif 10, Orta 6, Ağır 4, Süper Ağır 3, Topçu 2.5 sn). İlk spotlayan, düşman görünür kaldıkça takımın ona verdiği hasarı "spot hasarı" olarak alır. Düşmana maçta bir kez bile hasar veren (son vuruş hariç) asist alır.
 - Topçu: Shift / sağ tık / 🔭 kuşbakışı topçu görünümünü açar; hedef haritanın her yerine kaydırılır, menzil tanka bağlıdır (Sv.1'de 170, Sv.50'de ~236) ve yerde daire olarak görünür. Rakip botlar sınıf ve seviyeyle adlandırılır ("Heavy 3").
-- Ödüller: puan = hasar + spot hasarı ×0.5 + asist/imha bonusu + hayatta kalma + az hasar alma. Puan kadar XP (oynanan ülkenin kasasına) ve puanın %15'i kadar para; galibiyette ikisi de ×1.5. Galibiyette %20 eşya / %10 tank, mağlubiyette %10 eşya / %5 tank şansı; maç başına en fazla 1 tank ve 3 eşya, hepsi oynanan tankın ülkesi ve seviyesinde.
+- Ödüller: puan = hasar + spot hasarı ×0.5 + asist/imha bonusu + hayatta kalma + az hasar alma. Puan kadar XP (oynanan ülkenin kasasına) ve puanın %15'i kadar para; galibiyette ikisi de ×1.5. Galibiyette %20 eşya / %10 tank, mağlubiyette %10 eşya / %5 tank şansı; maç puanı her 1000 puanda (seviyeyle büyür) eşya şansını +%3 artırır, en fazla +%15; maç başına en fazla 1 tank ve 3 eşya, hepsi oynanan tankın ülkesi ve seviyesinde.
 - Mağaza 15 dakikada bir yenilenir: garajdaki tankların seviyesi ve 3 üst seviyesi için 8 eşya ve 2 tank. Satış fiyatı mağaza fiyatının %25'i.
 - İlerleme tarayıcıda (`localStorage`) saklanır.
 
