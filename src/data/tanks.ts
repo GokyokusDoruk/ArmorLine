@@ -139,7 +139,14 @@ export interface TankStats {
   mass: number;
   /** Electric shield: max share of damage it can stop when fully charged (0 = no shield). */
   shieldPower: number;
+  /** Seconds an enemy this tank spots stays visible to the whole team. */
+  spotTime: number;
+  /** Artillery only: how far the tank can lob shells (set by the tank, not the gun). 0 for other classes. */
+  artyRange: number;
 }
+
+/** Spot time per class: lights keep targets lit longest, heavier classes less. */
+export const SPOT_SECONDS: Record<TankClass, number> = { light: 10, medium: 6, heavy: 4, superheavy: 3, artillery: 2.5 };
 
 /** Class chassis at level 1, before the gun and armor plates. */
 export interface ClassBase {
@@ -272,5 +279,12 @@ export function chassisStats(nation: Nation, cls: TankClass, level: number, rari
     tons,
     mass: tons / 30,
     shieldPower: 0,
+    spotTime: SPOT_SECONDS[cls],
+    artyRange: cls === 'artillery' ? artilleryRange(level) : 0,
   };
+}
+
+/** Artillery reach in game units: 170 at level 1, ~236 at level 50 (maps are 170 / 240 / 300 across). */
+export function artilleryRange(level: number): number {
+  return 170 * levelMobility(level);
 }

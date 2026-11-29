@@ -659,14 +659,18 @@ export class App {
   private openHelp(): void {
     const body = `
       <h3>Kontroller</h3>
-      <p><b>Telefon:</b> Sol tarafa dokunup sürükle → sür. Sağ tarafı sürükle → nişan/kamera. ATEŞ → ateş. 🔭 → zoom. 🎯 → topçu görünümü. 🔄 → şarjörü doldur.</p>
-      <p><b>Bilgisayar:</b> WASD → sür. Fare → nişan (ekrana tıkla). Sol tık / Space → ateş. Sağ tık / Shift → zoom. E → topçu görünümü. R → şarjörü baştan doldur (şarjörlü toplarda). Esc → fareyi bırak.</p>
+      <p><b>Telefon:</b> Sol tarafa dokunup sürükle → sür. Sağ tarafı sürükle → nişan/kamera. ATEŞ → ateş. 🔭 → zoom (topçuda kuşbakışı topçu görünümü). 🎯 → topçu görünümü. 🔄 → şarjörü doldur.</p>
+      <p><b>Bilgisayar:</b> WASD → sür. Fare → nişan (ekrana tıkla). Sol tık / Space → ateş. Sağ tık / Shift → zoom; topçu tankında Shift / sağ tık / E → kuşbakışı topçu görünümü. R → şarjörü baştan doldur (şarjörlü toplarda). Esc → fareyi bırak.</p>
       <h3>Garaj ve tanklar</h3>
       <p>Garajda 5 slot var; savaşa seçili tankla girersin. Savaşan tank 1 dakika dinlenir. Diğer tanklar Depo'da durur; "Tank değiştir" ile garaja alınır.</p>
       <p>Her ülkenin 5 dalı var: Süper Ağır, Ağır, Orta, Hafif, Topçu. Her dal 50 seviye. Yeni seviyeleri o ülkenin XP kasasıyla Teknoloji ağacından açarsın.</p>
       <h3>Eşyalar</h3>
       <p>8 slot: Main Gun, Turret, Ön Zırh, Yan Zırh, Engine, Palet, Optik, Kalkan. Eşyalar kendi ülkesinin her sınıfına takılır ama seviyesi tankla aynı olmalı.</p>
       <p>Toplar Süper Ağır / Ağır / Orta / Hafif tipte; mermisi Yüksek (APCR), Orta (AP) ya da Düşük delici (HE); tek atış ya da 4–6 mermilik şarjör. Tankın sınıfı topun değerleriyle çarpılır. Kalın zırh tankı ağırlaştırır ve yavaşlatır.</p>
+      <h3>Spot, asist ve topçu</h3>
+      <p>Her tank düşman görebilir (spot). Hafif tankın görüşü ve spot süresi en uzundur (10 sn), sınıf ağırlaştıkça azalır (Orta 6, Ağır 4, Süper Ağır 3, Topçu 2.5 sn). Bir düşmanı ilk sen gördüysen, o görünür kaldıkça takım arkadaşlarının ona verdiği hasar "spot hasarı" olarak sana yazılır.</p>
+      <p>Son vuruşu yapan imha alır; o düşmana maçta en az bir kez hasar vermiş herkes asist alır.</p>
+      <p>Topçu görünümünde hedef haritanın her yerine kaydırılabilir; atış menzili tanka bağlıdır (sarı daire), seviyeyle artar.</p>
       <h3>Ödüller</h3>
       <p>Puan = hasar + spot hasarının yarısı + asist ve imha bonusu + hayatta kalma + az hasar alma bonusu. Puan kadar XP (galibiyette ×${WIN_MULT}) ve puanın %${COIN_RATE * 100}'i kadar para (galibiyette ×${WIN_MULT}).</p>
       <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Bir maçta en fazla 1 tank ve 3 eşya düşer; hepsi oynadığın tankın ülkesi ve seviyesindedir.</p>

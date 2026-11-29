@@ -4,7 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RARITIES, rarityIndex, type Rarity } from '../data/rarity';
-import { MAX_TIER, NATIONS, type TankClass } from '../data/tanks';
+import { CLASS_INFO, MAX_TIER, NATIONS, type TankClass } from '../data/tanks';
 import { ramDamage } from './ram';
 import { SLOTS, buildStats, randomItem, type Item } from '../data/items';
 import { Bot, type AiWorld } from './ai';
@@ -27,8 +27,6 @@ const GRAVITY_ARTY = 30;
 const RAM_MIN_SPEED = 4;
 /** Zones that count as the front: shells that fail to pen these always bounce. */
 const FRONT_ZONES = new Set<ArmorZone>(['upperFront', 'lowerFront', 'turretFront']);
-/** How long a target spotted by a light tank stays visible to its team. */
-const SPOTTER_SECONDS = 10;
 const ARTY_PITCH = (50 * Math.PI) / 180;
 
 /** Muzzle speed needed to land at `target` when fired at `pitch`; null if impossible. */
@@ -111,6 +109,10 @@ export class Battle implements AiWorld {
   private input: Input;
   private composer: EffectComposer | null = null;
   private visibleUntil: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
+  /** Per team: who spotted each enemy first in its current visible stretch (gets spot damage). */
+  private spotter: [Map<number, Tank>, Map<number, Tank>] = [new Map(), new Map()];
+  /** Ground circle showing the artillery's reach. */
+  private artyRangeRing!: THREE.Mesh;
   private spotTimer = 0;
   private camYaw = 0;
   private camPitch = 0.05;
@@ -180,7 +182,8 @@ export class Battle implements AiWorld {
             items.push(randomItem(nation, level, botRarity(pr), Math.random, slot));
           }
           const stats = buildStats(nation, cls, level, rarity, items);
-          spec = { name: names[ni++ % names.length], nation, cls, rarity, level, stats, team };
+          const name = team === 1 ? `${CLASS_INFO[cls].en} ${level}` : names[ni++ % names.length];
+          spec = { name, nation, cls, rarity, level, stats, team };
         }
         const t = new Tank(spec);
         this.tanks.push(t);
@@ -203,6 +206,14 @@ export class Battle implements AiWorld {
     this.artyRing.renderOrder = 10;
     this.artyRing.visible = false;
     this.scene.add(this.artyRing);
+    this.artyRangeRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.995, 1, 96),
+      new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false }),
+    );
+    this.artyRangeRing.rotation.x = -Math.PI / 2;
+    this.artyRangeRing.renderOrder = 9;
+    this.artyRangeRing.visible = false;
+    this.scene.add(this.artyRangeRing);
     this.artyTarget.set(0, 0, 0);
 
     this.hud.setupTeams(this.tanks, this.player);
@@ -267,10 +278,16 @@ export class Battle implements AiWorld {
     return (this.visibleUntil[team].get(t.id) ?? -1) > this.time;
   }
 
-  /** Artillery fires at a fixed elevation; returns it if the target is within range. */
-  artilleryPitch(from: THREE.Vector3, target: THREE.Vector3, vMax: number): number | null {
-    const v = artillerySpeed(from, target, ARTY_PITCH);
-    return v !== null && v <= vMax ? ARTY_PITCH : null;
+  /** Artillery fires at a fixed elevation; returns it if the target is within the tank's range. */
+  artilleryPitch(from: THREE.Vector3, target: THREE.Vector3, range: number): number | null {
+    if (Math.hypot(target.x - from.x, target.z - from.z) > range) return null;
+    return artillerySpeed(from, target, ARTY_PITCH) !== null ? ARTY_PITCH : null;
+  }
+
+  /** Artillery camera height: higher when aiming farther from the tank, so long shots stay readable. */
+  private artyCamHeight(): number {
+    const d = Math.hypot(this.artyTarget.x - this.player.pos.x, this.artyTarget.z - this.player.pos.z);
+    return THREE.MathUtils.clamp(70 + d * 0.35, 70, 150);
   }
 
   private spotting(): void {
@@ -279,16 +296,25 @@ export class Battle implements AiWorld {
       for (const e of this.tanks) {
         if (e.spec.team === team || !e.alive) continue;
         e.center(_v2);
+        // Everyone spots; lighter classes see farther (view) and keep targets lit longer (spotTime).
+        const cur = this.visibleUntil[team].get(e.id) ?? 0;
+        if (cur <= this.time) this.spotter[team].delete(e.id);
+        let best: Tank | null = null;
+        let bestUntil = 0;
         for (const a of eyes) {
           const d = a.pos.distanceTo(e.pos);
           if (d > a.stats.view) continue;
+          const until = this.time + a.stats.spotTime;
+          if (until <= bestUntil) continue;
           if (d < 14 || lineOfSight(a.eye(_v1), _v2)) {
-            // Light tanks keep what they see lit up for the whole team for 10 s.
-            const until = this.time + (a.spec.cls === 'light' ? SPOTTER_SECONDS : 2.5);
-            if (until > (this.visibleUntil[team].get(e.id) ?? 0)) this.visibleUntil[team].set(e.id, until);
-            if (a.spec.cls === 'light') break;
+            best = a;
+            bestUntil = until;
           }
         }
+        if (!best) continue;
+        if (bestUntil > cur) this.visibleUntil[team].set(e.id, bestUntil);
+        // First spotter of this visible stretch earns spot damage until the target drops out of sight.
+        if (!this.spotter[team].has(e.id)) this.spotter[team].set(e.id, best);
       }
     }
   }
@@ -502,9 +528,12 @@ export class Battle implements AiWorld {
     const p = this.player;
     const inp = this.input;
     const look = inp.consumeLook();
-    if (inp.consumeZoom() && p.alive && !this.arty) {
-      this.zoomed = !this.zoomed;
-      this.resize();
+    if (inp.consumeZoom() && p.alive) {
+      if (p.spec.cls === 'artillery') inp.artyPressed = true;
+      else if (!this.arty) {
+        this.zoomed = !this.zoomed;
+        this.resize();
+      }
     }
     if (inp.consumeReload() && p.manualReload()) {
       this.hud.callout('ŞARJÖR DOLUYOR', '#ffc531');
@@ -517,7 +546,7 @@ export class Battle implements AiWorld {
       if (this.arty) {
         // start the target in front of the tank
         const f = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
-        this.artyTarget.copy(p.pos).addScaledVector(f, 70);
+        this.artyTarget.copy(p.pos).addScaledVector(f, Math.min(90, p.stats.artyRange * 0.6));
       }
     }
     if (!p.alive) {
@@ -528,23 +557,26 @@ export class Battle implements AiWorld {
     }
 
     if (this.arty) {
-      // Move the impact point; tank holds still.
-      const k = 0.12;
+      // Move the impact point anywhere on the map (the camera follows it); the tank holds still.
+      // Pan speed grows with the camera height so far corners are quick to reach.
+      const k = 0.12 * (this.artyCamHeight() / 85);
+      const pan = 55 * (this.artyCamHeight() / 85);
       const right = _v1.set(-Math.cos(this.camYaw), 0, Math.sin(this.camYaw));
       const fwd = _v2.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
       this.artyTarget.addScaledVector(right, look.dx * k).addScaledVector(fwd, -look.dy * k);
-      this.artyTarget.addScaledVector(right, inp.joyX * 40 * dt).addScaledVector(fwd, inp.joyY * 40 * dt);
+      this.artyTarget.addScaledVector(right, inp.joyX * pan * dt).addScaledVector(fwd, inp.joyY * pan * dt);
       if (inp.usingKeys) {
-        this.artyTarget.addScaledVector(right, inp.keySteer * 40 * dt).addScaledVector(fwd, inp.keyThrottle * 40 * dt);
+        this.artyTarget.addScaledVector(right, inp.keySteer * pan * dt).addScaledVector(fwd, inp.keyThrottle * pan * dt);
       }
-      this.artyTarget.x = THREE.MathUtils.clamp(this.artyTarget.x, -99, 99);
-      this.artyTarget.z = THREE.MathUtils.clamp(this.artyTarget.z, -99, 99);
+      const lim = ARENA_HALF - 2;
+      this.artyTarget.x = THREE.MathUtils.clamp(this.artyTarget.x, -lim, lim);
+      this.artyTarget.z = THREE.MathUtils.clamp(this.artyTarget.z, -lim, lim);
       this.artyTarget.y = heightAt(this.artyTarget.x, this.artyTarget.z);
       p.throttle = 0;
       p.steer = 0;
       p.aimYaw = Math.atan2(this.artyTarget.x - p.pos.x, this.artyTarget.z - p.pos.z);
       p.artyTarget = this.artyTarget;
-      const pitch = this.artilleryPitch(p.muzzle(_v3), this.artyTarget, p.stats.shellSpeed);
+      const pitch = this.artilleryPitch(p.muzzle(_v3), this.artyTarget, p.stats.artyRange);
       if (pitch !== null) p.aimPitch = pitch;
       this.lock = null;
       p.wantFire = inp.firing && pitch !== null;
@@ -644,7 +676,7 @@ export class Battle implements AiWorld {
     if (isArty && t.artyTarget) {
       // Speed for the gun's actual elevation, so the dispersion cone is what spreads the shot.
       const v = artillerySpeed(muzzle, t.artyTarget, Math.max(0.2, t.gunPitch));
-      if (v !== null) speed = Math.min(v, t.stats.shellSpeed * 1.1);
+      if (v !== null) speed = v;
     }
     const mesh = new THREE.Mesh(this.shellGeo, this.shellMat[t.spec.team === this.player.spec.team ? 0 : 1]);
     mesh.visible = visual;
@@ -837,7 +869,13 @@ export class Battle implements AiWorld {
   }
 
   private applyDamage(t: Tank, dmg: number, from: Tank, at: THREE.Vector3, visual: boolean): void {
+    const before = Math.max(0, t.hp);
     const killed = t.damage(dmg, from);
+    // Spot damage: a teammate hit an enemy that someone else spotted first and that is still visible.
+    if (t.spec.team !== from.spec.team && this.visibleTo(from.spec.team, t)) {
+      const sp = this.spotter[from.spec.team].get(t.id);
+      if (sp && sp !== from) sp.spotDamage += Math.min(dmg, before);
+    }
     if (t.spec.team !== from.spec.team) {
       // the shooter is revealed to the victim's team for a moment
       const team = t.spec.team;
@@ -890,7 +928,7 @@ export class Battle implements AiWorld {
       kills: this.player.kills,
       assists: this.player.assists,
       survived: this.player.alive,
-      spotDamage: 0,
+      spotDamage: Math.round(this.player.spotDamage),
       damageTaken: Math.round(this.player.stats.hp - Math.max(0, this.player.hp)),
       maxHp: Math.round(this.player.stats.hp),
       scoreboard: this.scoreboard(),
@@ -921,14 +959,21 @@ export class Battle implements AiWorld {
       const r = Math.max(1.5, p.currentDispersion() * dist + 1);
       this.artyRing.scale.set(r, r, 1);
       this.artyRing.position.set(this.artyTarget.x, this.artyTarget.y + 0.3, this.artyTarget.z);
-      const inRange = this.artilleryPitch(p.muzzle(_v1), this.artyTarget, p.stats.shellSpeed) !== null;
+      const inRange = this.artilleryPitch(p.muzzle(_v1), this.artyTarget, p.stats.artyRange) !== null;
       (this.artyRing.material as THREE.MeshBasicMaterial).color.set(inRange ? (p.aim > 0.95 ? 0x3ddc6a : 0xffd34d) : 0xff3b3b);
-      const back = _v2.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw)).multiplyScalar(-14);
-      this.camera.position.set(this.artyTarget.x + back.x + jitter(), this.artyTarget.y + 85, this.artyTarget.z + back.z + jitter());
+      // Reach circle around the tank.
+      this.artyRangeRing.visible = true;
+      this.artyRangeRing.position.set(p.pos.x, p.pos.y + 0.5, p.pos.z);
+      this.artyRangeRing.scale.set(p.stats.artyRange, p.stats.artyRange, 1);
+      // Camera rises with distance so far targets keep the shooter's surroundings in view.
+      const h = this.artyCamHeight();
+      const back = _v2.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw)).multiplyScalar(-h * 0.16);
+      this.camera.position.set(this.artyTarget.x + back.x + jitter(), this.artyTarget.y + h, this.artyTarget.z + back.z + jitter());
       this.camera.lookAt(this.artyTarget);
       return;
     }
     this.artyRing.visible = false;
+    this.artyRangeRing.visible = false;
 
     const dir = _v1.set(
       Math.sin(this.camYaw) * Math.cos(this.camPitch),
@@ -980,7 +1025,7 @@ export class Battle implements AiWorld {
       status = `SIRADAKİ ${p.reloadLeft.toFixed(1)}s`;
       color = '#ffc531';
     } else if (this.arty) {
-      const ok = this.artilleryPitch(p.muzzle(_v1), this.artyTarget, p.stats.shellSpeed) !== null;
+      const ok = this.artilleryPitch(p.muzzle(_v1), this.artyTarget, p.stats.artyRange) !== null;
       status = ok ? `NİŞAN ${Math.round(p.aim * 100)}%` : 'MENZİL DIŞI';
       color = ok ? '#ffffff' : '#ff6b6b';
     } else if (this.lock && !lineOfSight(p.muzzle(_v1), this.lock.center(_v2))) {
@@ -1121,6 +1166,7 @@ export class Battle implements AiWorld {
         damage: Math.round(t.damageDealt),
         kills: t.kills,
         assists: t.assists,
+        spot: Math.round(t.spotDamage),
       }))
       .sort((a, b) => a.team - b.team || b.damage - a.damage);
   }

@@ -11,6 +11,8 @@ export interface ScoreRow {
   damage: number;
   kills: number;
   assists: number;
+  /** Teammates' damage on enemies this tank spotted first. */
+  spot: number;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -23,12 +25,12 @@ export function scoreboardHtml(rows: ScoreRow[]): string {
     return `<div class="sb-team sb-${t === 0 ? 'ally' : 'enemy'}">
       <div class="sb-title">${title} <small>${list.filter((r) => r.alive).length}/${list.length} hayatta · ${total} hasar</small></div>
       <table>
-        <thead><tr><th>Tank</th><th>Hasar</th><th>İmha</th><th>Asist</th></tr></thead>
+        <thead><tr><th>Tank</th><th>Hasar</th><th>Spot</th><th>İmha</th><th>Asist</th></tr></thead>
         <tbody>${list
           .map(
             (r) => `<tr class="${r.isPlayer ? 'me' : ''} ${r.alive ? '' : 'dead'}">
           <td><span class="sb-name">${NATION_INFO[r.nation].flag} ${esc(r.model)} <small>${CLASS_INFO[r.cls].short}</small></span><small class="sb-pl">${esc(r.name)}</small></td>
-          <td>${r.damage}</td><td>${r.kills}</td><td>${r.assists}</td></tr>`,
+          <td>${r.damage}</td><td>${r.spot}</td><td>${r.kills}</td><td>${r.assists}</td></tr>`,
           )
           .join('')}</tbody>
       </table></div>`;
