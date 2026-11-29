@@ -5,8 +5,8 @@ import { grantTank, type OwnedTank, type Profile } from './profile';
 
 /** Chance of a drop at the end of a match. At most 1 tank and 3 items per match. */
 export const DROP_CHANCE = {
-  tank: { win: 0.1, loss: 0.05 },
-  item: { win: 0.2, loss: 0.1 },
+  tank: { win: 0.15, loss: 0.1 },
+  item: { win: 0.25, loss: 0.15 },
 };
 export const MAX_ITEM_DROPS = 3;
 

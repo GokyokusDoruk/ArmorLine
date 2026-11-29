@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RARITY_INFO, type Rarity } from '../data/rarity';
 import { NATION_INFO, type Nation, type TankClass } from '../data/tanks';
 import { MODEL_KEYS, cloneTemplate, getTemplate, type ModelKey } from './models';
+import { flagTexture } from './flags';
 
 export interface TankDims {
   /** Hull length (z), width (x), height (y). */
@@ -63,6 +64,52 @@ export function applyModelDims(): void {
     d.barrel = m.barrel;
     d.radius = Math.max(m.L, m.W) / 2;
   }
+}
+
+/**
+ * Where turret-side flags sit on each mesh (share of the measured turret height); null = no turret flags
+ * (the artillery casemate is too small). The box fallback models always get them.
+ */
+const TURRET_FLAG: Record<ModelKey, { y: number; h: number } | null> = {
+  heavy: { y: 0.5, h: 0.6 },
+  sniper: { y: 0.5, h: 0.75 },
+  mobile: { y: 0.28, h: 0.3 },
+  artillery: null,
+};
+
+/**
+ * National flags: on the turret sides, on the hull rear and flat on the engine deck (seen from above and in the
+ * artillery view). Returns the material so a wreck can darken it.
+ */
+function addFlags(body: THREE.Group, turret: THREE.Group, d: TankDims, nation: Nation, turretFlag: { y: number; h: number } | null): THREE.MeshStandardMaterial | null {
+  const map = flagTexture(nation);
+  if (!map) return null;
+  const mat = new THREE.MeshStandardMaterial({
+    map, roughness: 0.75, metalness: 0, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3,
+    polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide,
+  });
+  const plane = (w: number) => new THREE.PlaneGeometry(w, (w * 2) / 3);
+  if (turretFlag) {
+    const w = Math.min(d.tL * 0.5, d.tH * turretFlag.h * 1.5, 1.5);
+    const geo = plane(w);
+    for (const s of [-1, 1]) {
+      const f = new THREE.Mesh(geo, mat);
+      f.position.set(s * (d.tW / 2 + 0.03), d.tH * turretFlag.y, -d.tL * 0.08);
+      f.rotation.y = (s * Math.PI) / 2;
+      turret.add(f);
+    }
+  }
+  const rw = Math.min(d.W * 0.32, 1.3);
+  const rear = new THREE.Mesh(plane(rw), mat);
+  rear.position.set(d.W * 0.18, d.H * 0.62, -d.L / 2 - 0.04);
+  rear.rotation.y = Math.PI;
+  body.add(rear);
+  const dw = Math.min(d.W * 0.4, 1.6);
+  const deck = new THREE.Mesh(plane(dw), mat);
+  deck.position.set(0, d.H * 0.97, -d.L * 0.36);
+  deck.rotation.set(-Math.PI / 2, 0, Math.PI);
+  body.add(deck);
+  return mat;
 }
 
 /** Rarity trim strips and weak-spot overlays shared by both model kinds. */
@@ -161,6 +208,8 @@ function buildGlbModel(nation: Nation, cls: ModelKey, rarity: Rarity): TankModel
   const rc = RARITY_INFO[rarity].color;
   const trim = new THREE.MeshBasicMaterial({ color: rarity === 'divine' ? 0xffffff : new THREE.Color(rc) });
   const weak = addTrimAndWeak(body, turret, d, trim);
+  const flag = addFlags(body, turret, d, nation, TURRET_FLAG[cls]);
+  if (flag) paint.push(flag);
   const shield = shieldDome(d);
   root.add(shield);
   const recoil = gun.children.find((c) => c !== muzzle);
@@ -354,6 +403,7 @@ function buildBoxModel(nation: Nation, cls: ModelKey, rarity: Rarity): TankModel
   gun.add(muzzle);
 
   const weak = addTrimAndWeak(body, turret, d, trim);
+  const flag = addFlags(body, turret, d, nation, { y: 0.5, h: 0.6 });
   const shield = shieldDome(d);
   root.add(shield);
 
@@ -362,7 +412,7 @@ function buildBoxModel(nation: Nation, cls: ModelKey, rarity: Rarity): TankModel
   });
 
   return {
-    root, body, turret, gun, muzzle, trim, paint: [paint, paint2], divine: rarity === 'divine',
+    root, body, turret, gun, muzzle, trim, paint: flag ? [paint, paint2, flag] : [paint, paint2], divine: rarity === 'divine',
     weak, recoil, shield, tracks,
   };
 }
