@@ -516,3 +516,5 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (pointer: coarse) and (max-height: 500px) {
   .reload-btn { right: calc(116px + var(--safe-r)); bottom: calc(96px + var(--safe-b)); }
 }
+
+.res-break .bonus { color: var(--good); }

@@ -11,6 +11,21 @@ export const DROP_CHANCE = {
 export const MAX_ITEM_DROPS = 3;
 
 /**
+ * Score bonus on the item drop chance: +3% per 1000 points (at level 1; the step grows with the level like
+ * damage does), up to +15%. A great match (5000+ points at level 1) adds the full +15%.
+ */
+export const SCORE_DROP_BONUS = { perStep: 0.03, step: 1000, max: 0.15 };
+
+export function scoreDropBonus(score: number, level: number): number {
+  const steps = Math.floor(score / (SCORE_DROP_BONUS.step * levelScale(level)));
+  return Math.min(SCORE_DROP_BONUS.max, Math.max(0, steps) * SCORE_DROP_BONUS.perStep);
+}
+
+export function itemDropChance(win: boolean, score: number, level: number): number {
+  return (win ? DROP_CHANCE.item.win : DROP_CHANCE.item.loss) + scoreDropBonus(score, level);
+}
+
+/**
  * Match score. Flat bonuses grow with the tank's level like damage does, so every level pays the same share.
  * XP = score (×1.5 on a win). Coins = 15% of the score (×1.5 on a win).
  */
@@ -65,6 +80,9 @@ export interface BattleReward {
   lines: ScoreLine[];
   xp: number;
   coins: number;
+  /** Final item drop chance (base + score bonus) and the score bonus part. */
+  itemChance: number;
+  scoreBonus: number;
   nation: Nation;
   items: Item[];
   tank?: { nation: Nation; cls: TankClass; level: number; rarity: Rarity };
@@ -86,10 +104,12 @@ export function rollRewards(
     lines,
     xp: Math.round(total * mult),
     coins: Math.round(total * COIN_RATE * mult),
+    itemChance: itemDropChance(m.win, total, m.level),
+    scoreBonus: scoreDropBonus(total, m.level),
     nation: played.nation,
     items: [],
   };
-  if (rand() < (m.win ? DROP_CHANCE.item.win : DROP_CHANCE.item.loss)) {
+  if (rand() < r.itemChance) {
     const x = rand();
     const count = x < 0.08 ? 3 : x < 0.3 ? 2 : 1;
     for (let i = 0; i < Math.min(MAX_ITEM_DROPS, count); i++) r.items.push(randomItem(played.nation, played.level, rollRarity(rand), rand));
