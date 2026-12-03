@@ -3,7 +3,7 @@ import { RARITIES, RARITY_INFO, rarityCss, rarityIndex, type Rarity } from '../d
 import {
   CLASSES, CLASS_INFO, MAX_TIER, NATIONS, NATION_INFO, tankName, type Nation, type TankClass, type TankStats,
 } from '../data/tanks';
-import { OPTIC_ERROR, SLOTS, SLOT_INFO, itemEffects, itemName, type Item, type Slot } from '../data/items';
+import { OPTIC_ERROR, SLOTS, SLOT_INFO, bandLabel, itemEffects, itemName, type Item, type Slot } from '../data/items';
 import {
   GARAGE_SIZE, MERGE_COUNT, canEquip, cooldownLeft, depotTanks, equipItem, itemMergeGroups, itemOwner, itemSellValue,
   loadProfile, looseItems, mergeItems, mergeTanks, resetProfile, saveProfile, selectedTank, sellItem, sellTank,
@@ -11,7 +11,7 @@ import {
   unlockNext, unlockedLevel, type OwnedTank, type Profile,
 } from '../meta/profile';
 import { DROP_CHANCE, WIN_MULT, COIN_RATE, applyReward, rollRewards, type BattleReward } from '../meta/rewards';
-import { buyOffer, msUntilRefresh, shopOffers } from '../meta/shop';
+import { buyOffer, isEquippedCopy, msUntilRefresh, shopOffers } from '../meta/shop';
 import { Battle, type BattleResult } from '../game/battle';
 import { scoreboardHtml } from '../game/scoreboard';
 import type { TeamSize } from '../game/world';
@@ -348,7 +348,7 @@ export class App {
     const owner = itemOwner(this.profile, it.id);
     return `<div class="part-card" style="--rc:${rarityCss(it.rarity)}">
       <div class="pc-head"><span class="pc-icon">${SLOT_INFO[it.slot].icon}</span>
-        <div><div class="pc-name">${esc(itemName(it))}</div>${rarityBadge(it.rarity)} <span class="pc-lv">Sv.${it.level}</span></div></div>
+        <div><div class="pc-name">${esc(itemName(it))}</div>${rarityBadge(it.rarity)} <span class="pc-lv">${bandLabel(it.level)}</span></div></div>
       <ul class="pc-eff">${itemEffects(it).map((e) => `<li>${e}</li>`).join('')}</ul>
       ${owner ? `<div class="pc-owner">Takılı: ${esc(tankName(owner.nation, owner.cls, owner.level))} (${RARITY_INFO[owner.rarity].name})</div>` : ''}
       <div class="pc-actions">${extra}</div>
@@ -465,10 +465,10 @@ export class App {
       .sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity));
     const current = t.equipped[slot];
     const body = `
-      <p class="hint">Bu tanka sadece ${NATION_INFO[t.nation].name} ve <b>Seviye ${t.level}</b> eşyaları takılır (her sınıfa uyar).</p>
+      <p class="hint">Bu tanka sadece ${NATION_INFO[t.nation].name} eşyaları ve <b>${bandLabel(t.level)}</b> aralığındaki eşyalar takılır (her sınıfa uyar).</p>
       ${current ? `<button class="ui-btn danger wide" data-unequip>Eşyayı çıkar (Parçalar'a döner)</button>` : ''}
       <div class="part-grid">
-        ${fits.length === 0 ? `<p class="empty-msg">Bu slot için ${NATION_INFO[t.nation].name} Sv.${t.level} eşyan yok. Savaş kazan ya da mağazaya bak.</p>` : ''}
+        ${fits.length === 0 ? `<p class="empty-msg">Bu slot için ${NATION_INFO[t.nation].name} ${bandLabel(t.level)} eşyan yok. Savaş kazan ya da mağazaya bak.</p>` : ''}
         ${fits.map((x) => this.itemCard(x, x.id === current ? `<span class="equipped">✓ Takılı</span>` : `<button class="ui-btn primary" data-eq="${x.id}">Tak</button>`)).join('')}
       </div>`;
     const m = this.openModal('picker', `${SLOT_INFO[slot].icon} ${SLOT_INFO[slot].name}`, body);
@@ -504,7 +504,7 @@ export class App {
         <button class="chip ${filter === 'all' ? 'on' : ''}" data-f="all">Tümü</button>
         ${NATIONS.map((n) => `<button class="chip ${filter === n ? 'on' : ''}" data-f="${n}">${NATION_INFO[n].flag} ${NATION_INFO[n].name}</button>`).join('')}
       </div>
-      ${merges.map((g) => `<div class="merge-bar">5 × ${esc(itemName(g[0]))} Sv.${g[0].level} ${rarityBadge(g[0].rarity)}
+      ${merges.map((g) => `<div class="merge-bar">5 × ${esc(itemName(g[0]))} ${bandLabel(g[0].level)} ${rarityBadge(g[0].rarity)}
         <button class="ui-btn primary" data-merge="${g[0].id}">Birleştir → ${rarityBadge(RARITIES[rarityIndex(g[0].rarity) + 1])}</button></div>`).join('')}
       <div class="part-grid">
         ${loose.length === 0 ? '<p class="empty-msg">Takılı olmayan eşyan yok. Savaşlarda düşer, mağazadan alınır ya da tanktan çıkarılır.</p>' : ''}
@@ -568,7 +568,7 @@ export class App {
       </div>
       <div class="tree-xp">${NATION_INFO[nation].name} XP kasası: <b>${xpText(p.xp[nation])}</b></div>
       ${CLASSES.map(branch).join('')}
-      <p class="hint">XP, oynadığın tankın ülkesinin kasasına gider. Açtığın tank Common nadirlikte ve dandik eşyalarla depoya gelir. Model adı her 10 seviyede bir değişir (Mk.I–V).</p>`;
+      <p class="hint">XP, oynadığın tankın ülkesinin kasasına gider. Açtığın tank Common nadirlikte ve dandik eşyalarla depoya gelir. Model adı her 10 seviyede bir değişir (Mk.I–X).</p>`;
     const m = this.openModal('tree', '🌳 Teknoloji ağacı', body);
     m.querySelectorAll<HTMLElement>('.nodes').forEach((row) => {
       const cur = row.children[Math.max(0, Number(row.dataset.scroll) - 3)] as HTMLElement | undefined;
@@ -597,6 +597,8 @@ export class App {
       <div class="shop-head"><span class="coins">${coins(p.coins)}</span><span class="shop-timer"></span></div>
       <div class="part-grid">
         ${offers.map((o, i) => {
+          // Copies of items already equipped on your tanks are not shown.
+          if (o.item && !o.sold && isEquippedCopy(p, o.item)) return '';
           if (o.item) return this.itemCard(o.item, buy(i, o.price, o.sold));
           const t = o.tank!;
           return `<div class="part-card tank-offer" style="--rc:${rarityCss(t.rarity)}">
@@ -612,7 +614,7 @@ export class App {
       <details class="odds"><summary>Nadirlik olasılıkları ve fiyatlar (Sv.1)</summary>
         ${RARITIES.map((r) => `<div class="odd">${rarityBadge(r)} <span>%${RARITY_INFO[r].weight}</span> <span>${coins(RARITY_INFO[r].price)}</span></div>`).join('')}
       </details>
-      <p class="hint">Mağaza 15 dakikada bir yenilenir: garajındaki tankların seviyesi ve 3 üst seviyesi için 8 eşya ve 2 tank. Fiyat seviyeyle artar.</p>`;
+      <p class="hint">Mağaza 15 dakikada bir yenilenir: garajındaki tankların seviye aralığı (ve 3 üst seviyesi) için 8 eşya ve 2 tank. Tanklarında takılı olan eşyaların aynısı burada çıkmaz. Fiyat seviyeyle artar.</p>`;
     const m = this.openModal('shop', '🛒 Mağaza', body);
     this.tick = 0;
     m.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) =>
@@ -663,9 +665,9 @@ export class App {
       <p><b>Bilgisayar:</b> WASD → sür. Fare → nişan (ekrana tıkla). Sol tık / Space → ateş. Sağ tık / Shift → zoom; topçu tankında Shift / sağ tık / E → kuşbakışı topçu görünümü. R → şarjörü baştan doldur (şarjörlü toplarda). Esc → fareyi bırak.</p>
       <h3>Garaj ve tanklar</h3>
       <p>Garajda 5 slot var; savaşa seçili tankla girersin. Savaşan tank 1 dakika dinlenir. Diğer tanklar Depo'da durur; "Tank değiştir" ile garaja alınır.</p>
-      <p>Her ülkenin 5 dalı var: Süper Ağır, Ağır, Orta, Hafif, Topçu. Her dal 50 seviye. Yeni seviyeleri o ülkenin XP kasasıyla Teknoloji ağacından açarsın.</p>
+      <p>Her ülkenin 5 dalı var: Süper Ağır, Ağır, Orta, Hafif, Topçu. Her dal 100 seviye. Yeni seviyeleri o ülkenin XP kasasıyla Teknoloji ağacından açarsın.</p>
       <h3>Eşyalar</h3>
-      <p>8 slot: Main Gun, Turret, Ön Zırh, Yan Zırh, Engine, Palet, Optik, Kalkan. Eşyalar kendi ülkesinin her sınıfına takılır ama seviyesi tankla aynı olmalı.</p>
+      <p>8 slot: Main Gun, Turret, Ön Zırh, Yan Zırh, Engine, Palet, Optik, Kalkan. Eşyalar sadece kendi ülkesinin tanklarına (her sınıfa) takılır; seviye aralıkları 1–25, 26–50, 51–75, 76–100 ve aynı aralıktaki her tanka aynı eşya takılır.</p>
       <p>Toplar Süper Ağır / Ağır / Orta / Hafif tipte; mermisi Yüksek (APCR), Orta (AP) ya da Düşük delici (HE); tek atış ya da 4–6 mermilik şarjör. Tankın sınıfı topun değerleriyle çarpılır. Kalın zırh tankı ağırlaştırır ve yavaşlatır.</p>
       <h3>Spot, asist ve topçu</h3>
       <p>Her tank düşman görebilir (spot). Hafif tankın görüşü ve spot süresi en uzundur (10 sn), sınıf ağırlaştıkça azalır (Orta 6, Ağır 4, Süper Ağır 3, Topçu 2.5 sn). Bir düşmanı ilk sen gördüysen, o görünür kaldıkça takım arkadaşlarının ona verdiği hasar "spot hasarı" olarak sana yazılır.</p>
@@ -673,7 +675,7 @@ export class App {
       <p>Topçu görünümünde hedef haritanın her yerine kaydırılabilir; atış menzili tanka bağlıdır (sarı daire), seviyeyle artar.</p>
       <h3>Ödüller</h3>
       <p>Puan = hasar + spot hasarının yarısı + asist ve imha bonusu + hayatta kalma + az hasar alma bonusu. Puan kadar XP (galibiyette ×${WIN_MULT}) ve puanın %${COIN_RATE * 100}'i kadar para (galibiyette ×${WIN_MULT}).</p>
-      <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Maç puanın her 1000 puanda (seviyeyle büyür) eşya şansını +%3 artırır, en fazla +%15. Bir maçta en fazla 1 tank ve 3 eşya düşer; hepsi oynadığın tankın ülkesi ve seviyesindedir.</p>
+      <p>Galibiyette %${DROP_CHANCE.item.win * 100} eşya ve %${DROP_CHANCE.tank.win * 100} tank, mağlubiyette %${DROP_CHANCE.item.loss * 100} eşya ve %${DROP_CHANCE.tank.loss * 100} tank şansı. Maç puanın her 1000 puanda (seviyeyle büyür) eşya şansını +%10 artırır; %100'ü geçen her kısım bir eşya daha demektir. Bir maçta en fazla 1 tank ve 3 eşya düşer. Eşyalar oynadığın tankın seviye aralığında ama herhangi bir ülkeden gelir; tank, oynadığın tankın ülkesinden ve seviyesinden gelir. Nadirlik oranları değişmez.</p>
       <h3>Hasar sistemi</h3>
       <p>Mermi zırhı delemezse hasar vermez. Ön zırhı delemeyen mermi seker. Yan zırh önün yaklaşık %55–60'ı, arka zırh en zayıf taraf: aynı seviyede önden atışların ~%70'i, yandan ~%95'i, arkadan neredeyse hepsi deler.</p>
       <p>Çarpışma (ram) hasarı ağırlık × hız² ile büyür: ağır ve hızlı tank hafif tanka büyük hasar verir, kendisi az hasar alır. Ön zırh tipi ram gücünü artırır.</p>
@@ -743,7 +745,7 @@ export class App {
       drops.push(`<div class="drop" style="--rc:${rarityCss(it.rarity)}">
         <div class="drop-kind">YENİ EŞYA</div>
         <div class="drop-name">${SLOT_INFO[it.slot].icon} ${esc(itemName(it))}</div>
-        ${rarityBadge(it.rarity)} <span class="pc-lv">Sv.${it.level}</span>
+        ${rarityBadge(it.rarity)} <span class="pc-lv">${bandLabel(it.level)}</span>
       </div>`);
     }
     const mult = r.win ? ` <small>(galibiyet ×${WIN_MULT})</small>` : '';
@@ -761,7 +763,7 @@ export class App {
           <div class="score-line total"><span>Toplam puan</span><b>${rw.score.toLocaleString('tr-TR')}</b></div>
         </div>
         <div class="res-coins">+${xpText(rw.xp)} <small>${NATION_INFO[rw.nation].name}</small> · +${coins(rw.coins)}${mult}</div>
-        <div class="res-break hint">Eşya düşme şansı %${Math.round(rw.itemChance * 100)}${rw.scoreBonus > 0 ? ` <b class="bonus">(puan bonusu +%${Math.round(rw.scoreBonus * 100)})</b>` : ''} · Tank %${Math.round((r.win ? DROP_CHANCE.tank.win : DROP_CHANCE.tank.loss) * 100)}</div>
+        <div class="res-break hint">Eşya ${rw.itemChance >= 1 ? `${Math.floor(rw.itemChance)} kesin${rw.itemChance % 1 > 0.004 ? ` + %${Math.round((rw.itemChance % 1) * 100)} şansla 1 daha` : ''}` : `düşme şansı %${Math.round(rw.itemChance * 100)}`}${rw.scoreBonus > 0 ? ` <b class="bonus">(puan bonusu +%${Math.round(rw.scoreBonus * 100)})</b>` : ''} · Tank %${Math.round((r.win ? DROP_CHANCE.tank.win : DROP_CHANCE.tank.loss) * 100)}</div>
         <div class="drops">${drops.length ? drops.join('') : '<p class="hint">Bu sefer tank ya da eşya düşmedi.</p>'}</div>
         ${r.scoreboard.length ? `<details class="res-board"><summary>Oyun tablosu (${r.teamSize}v${r.teamSize})</summary>${scoreboardHtml(r.scoreboard)}</details>` : ''}
         <button class="battle-btn" data-again>GARAJA DÖN</button>

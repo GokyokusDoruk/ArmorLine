@@ -1,7 +1,7 @@
 import { rollRarity } from '../data/rarity';
 import { CLASSES, MAX_TIER } from '../data/tanks';
-import { itemPrice, randomItem, tankPrice, uid } from '../data/items';
-import { grantTank, tankById, type Profile, type ShopOffer } from './profile';
+import { itemKey, itemPrice, randomItem, tankPrice, uid } from '../data/items';
+import { grantTank, itemOwner, tankById, type Profile, type ShopOffer } from './profile';
 
 export const SHOP_WINDOW_MS = 15 * 60 * 1000;
 export const SHOP_ITEMS = 8;
@@ -29,8 +29,8 @@ export function msUntilRefresh(now: number = Date.now()): number {
 
 /**
  * The shop's 10 offers for the current 15-minute window: 8 items and 2 tanks, each for the nation and level
- * of a random garage tank, or up to 3 levels above it. Generated once per window and saved,
- * so changing the garage doesn't reroll the shop.
+ * band of a random garage tank, or up to 3 levels above it. Never an exact copy of an item already equipped on one
+ * of your tanks. Generated once per window and saved, so changing the garage doesn't reroll the shop.
  */
 export function shopOffers(p: Profile, now: number = Date.now(), rand: () => number = Math.random): ShopOffer[] {
   const w = shopWindow(now);
@@ -41,10 +41,15 @@ export function shopOffers(p: Profile, now: number = Date.now(), rand: () => num
     const t = garage[Math.floor(rand() * garage.length)];
     return { nation: t.nation, level: Math.min(MAX_TIER, t.level + Math.floor(rand() * 4)) };
   };
+  const equipped = new Set(p.items.filter((it) => itemOwner(p, it.id)).map(itemKey));
   if (garage.length > 0) {
     for (let i = 0; i < SHOP_ITEMS; i++) {
-      const b = base();
-      const item = randomItem(b.nation, b.level, rollRarity(rand), rand);
+      let b = base();
+      let item = randomItem(b.nation, b.level, rollRarity(rand), rand);
+      for (let tries = 0; equipped.has(itemKey(item)) && tries < 30; tries++) {
+        b = base();
+        item = randomItem(b.nation, b.level, rollRarity(rand), rand);
+      }
       offers.push({ kind: 'item', item, price: itemPrice(item.rarity, item.level), sold: false });
     }
     for (let i = 0; i < SHOP_TANKS; i++) {
@@ -55,6 +60,12 @@ export function shopOffers(p: Profile, now: number = Date.now(), rand: () => num
   }
   p.shop = { window: w, offers };
   return offers;
+}
+
+/** True when an item is an exact copy (everything but the id) of one already equipped on your tanks. */
+export function isEquippedCopy(p: Profile, item: { slot: string } & Parameters<typeof itemKey>[0]): boolean {
+  const k = itemKey(item);
+  return p.items.some((it) => itemKey(it) === k && itemOwner(p, it.id) !== undefined);
 }
 
 export function buyOffer(p: Profile, index: number, now: number = Date.now()): boolean {

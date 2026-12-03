@@ -1,8 +1,9 @@
 import { RARITIES, RARITY_INFO, rarityIndex, type Rarity } from './rarity';
-import { CLASS_BASE, NATION_INFO, NATION_MODS, chassisStats, levelScale, type Nation, type TankClass, type TankStats } from './tanks';
+import { CLASS_BASE, MAX_TIER, NATION_INFO, NATION_MODS, chassisStats, levelScale, type Nation, type TankClass, type TankStats } from './tanks';
 
 /**
- * Equipment. Every item belongs to one nation and one level; it fits any class of that nation at exactly that level.
+ * Equipment. Every item belongs to one nation and one level band (1–25, 26–50, 51–75, 76–100); it fits any class of
+ * that nation whose level is in the same band, and is the same item for every tank in the band.
  * Guns and armor plates also have a weight type (Super Heavy / Heavy / Medium / Light) that sets their character;
  * the tank's class multiplies on top (a light gun on a super heavy hull hits harder than on a light tank).
  */
@@ -45,7 +46,7 @@ export interface Item {
   id: string;
   slot: Slot;
   nation: Nation;
-  /** 1..50; only fits tanks of the same level. */
+  /** First level of the item's band (1, 26, 51 or 76); fits tanks of that nation anywhere in the band. */
   level: number;
   rarity: Rarity;
   /** Guns and armor plates only. */
@@ -54,6 +55,31 @@ export interface Item {
   ammo?: Ammo;
   /** Guns only: 0 = single shot, 4/5/6 = clip size. */
   clip?: number;
+}
+
+/** Item level bands: every 25 levels share the same items. */
+export const BAND_SIZE = 25;
+
+export function bandIndex(level: number): number {
+  return Math.floor((Math.max(1, Math.min(MAX_TIER, level)) - 1) / BAND_SIZE);
+}
+
+export function bandStart(level: number): number {
+  return bandIndex(level) * BAND_SIZE + 1;
+}
+
+export function bandEnd(level: number): number {
+  return Math.min(MAX_TIER, (bandIndex(level) + 1) * BAND_SIZE);
+}
+
+/** Items are tuned for the middle of their band. */
+export function bandMid(level: number): number {
+  return (bandStart(level) + bandEnd(level)) / 2;
+}
+
+/** "Sv.26–50" */
+export function bandLabel(level: number): string {
+  return `Sv.${bandStart(level)}–${bandEnd(level)}`;
 }
 
 export function hasWeight(slot: Slot): boolean {
@@ -110,7 +136,7 @@ export function gunNumbers(it: Item): GunNumbers {
   const w = GUN_WEIGHT[it.weight ?? 'medium'];
   const a = GUN_AMMO[it.ammo ?? 'mid'];
   const b = RARITY_INFO[it.rarity].partBonus;
-  const k = levelScale(it.level);
+  const k = levelScale(bandMid(it.level));
   const clip = it.clip ?? 0;
   let damage = GUN_BASE.damage * w.damage * a.damage * k * (1 + b);
   let reload = GUN_BASE.reload * w.reload * (1 - b / 2);
@@ -152,8 +178,8 @@ export function plateNumbers(it: Item): { mm: number; tons: number } {
   const w = it.weight ?? 'medium';
   const b = RARITY_INFO[it.rarity].partBonus;
   return {
-    mm: PLATE_MM[part][w] * levelScale(it.level) * (1 + b),
-    tons: PLATE_TONS[part][w] * (1 + (it.level - 1) * 0.02),
+    mm: PLATE_MM[part][w] * levelScale(bandMid(it.level)) * (1 + b),
+    tons: PLATE_TONS[part][w] * (1 + (bandMid(it.level) - 1) * 0.02),
   };
 }
 
@@ -178,7 +204,7 @@ export function opticLevelFor(r: Rarity): number {
 
 /** Default gun used when the Main Gun slot is empty. */
 export function starterGun(nation: Nation, level: number): Item {
-  return { id: 'default-gun', slot: 'gun', nation, level, rarity: 'poor', weight: 'medium', ammo: 'mid', clip: 0 };
+  return { id: 'default-gun', slot: 'gun', nation, level: bandStart(level), rarity: 'poor', weight: 'medium', ammo: 'mid', clip: 0 };
 }
 
 /**
@@ -338,7 +364,7 @@ function pick<T>(arr: readonly T[], rand: () => number): T {
 /** A random item for a nation and level. Clip guns are 40% of guns. */
 export function randomItem(nation: Nation, level: number, rarity: Rarity, rand: () => number = Math.random, slot?: Slot): Item {
   const s = slot ?? pick(SLOTS, rand);
-  const it: Item = { id: uid(), slot: s, nation, level, rarity };
+  const it: Item = { id: uid(), slot: s, nation, level: bandStart(level), rarity };
   if (hasWeight(s)) it.weight = pick(WEIGHTS, rand);
   if (s === 'gun') {
     it.ammo = pick(AMMOS, rand);
@@ -350,7 +376,7 @@ export function randomItem(nation: Nation, level: number, rarity: Rarity, rand: 
 /** The "dandik" (poor) starter set every new tank comes with: medium AP single-shot gun, medium plates. */
 export function starterItems(nation: Nation, level: number): Item[] {
   return SLOTS.map((slot) => {
-    const it: Item = { id: uid(), slot, nation, level, rarity: 'poor' };
+    const it: Item = { id: uid(), slot, nation, level: bandStart(level), rarity: 'poor' };
     if (hasWeight(slot)) it.weight = 'medium';
     if (slot === 'gun') {
       it.ammo = 'mid';
