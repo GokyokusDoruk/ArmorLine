@@ -3,11 +3,11 @@ import { RARITY_INFO, type Rarity } from './rarity';
 export const NATIONS = ['ussr', 'germany', 'usa', 'uk', 'france'] as const;
 export type Nation = (typeof NATIONS)[number];
 
-/** 5 branches per nation, each 1..MAX_TIER levels (5 × 5 × 50 = 1250 tanks). */
+/** 5 branches per nation, each 1..MAX_TIER levels (5 × 5 × 100 = 2500 tanks). */
 export const CLASSES = ['superheavy', 'heavy', 'medium', 'light', 'artillery'] as const;
 export type TankClass = (typeof CLASSES)[number];
 
-export const MAX_TIER = 50;
+export const MAX_TIER = 100;
 
 export interface NationInfo {
   id: Nation;
@@ -83,11 +83,11 @@ export const TANK_NAMES: Record<Nation, Record<TankClass, string>> = {
   france: { superheavy: 'Colosse', heavy: 'Rempart', medium: 'Faucon', light: 'Éclair', artillery: 'Tonnerre' },
 };
 
-const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 /** "Medved Mk.II" — the mark goes up every 10 levels. */
 export function tankName(nation: Nation, cls: TankClass, level: number): string {
-  return `${TANK_NAMES[nation][cls]} Mk.${ROMAN[Math.min(4, Math.floor((level - 1) / 10))]}`;
+  return `${TANK_NAMES[nation][cls]} Mk.${ROMAN[Math.min(ROMAN.length - 1, Math.floor((level - 1) / 10))]}`;
 }
 
 export interface ArmorSet {
@@ -229,14 +229,14 @@ export const NATION_MODS: Record<Nation, NationMods> = {
   france: { hp: 0.8, damage: 0.8, pen: 1.0, reload: 1.0, hullArmor: 0.7, turretArmor: 0.7, ricochet: 0.55, mobility: 1.35, view: 1.2, accuracy: 1.0, gunDepression: 1.0, clipInterval: 0.75 },
 };
 
-/** Growth of hp / damage / pen / armor with level: level 50 is about 3x level 1. */
+/** Growth of hp / damage / pen / armor with level: level 50 is about 3x level 1, level 100 about 5x. */
 export function levelScale(level: number): number {
   return 1 + (Math.max(1, Math.min(MAX_TIER, level)) - 1) * 0.04;
 }
 
-/** Growth of speed / traverse / view with level: level 50 is about +40%. */
+/** Growth of speed / traverse / view with level: level 100 is about +40%. */
 export function levelMobility(level: number): number {
-  return 1 + (Math.max(1, Math.min(MAX_TIER, level)) - 1) * 0.008;
+  return 1 + (Math.max(1, Math.min(MAX_TIER, level)) - 1) * 0.004;
 }
 
 /**
@@ -284,7 +284,7 @@ export function chassisStats(nation: Nation, cls: TankClass, level: number, rari
   };
 }
 
-/** Artillery reach in game units: 170 at level 1, ~236 at level 50 (maps are 170 / 240 / 300 across). */
+/** Artillery reach in game units: 170 at level 1, ~237 at level 100 (maps are 170 / 240 / 300 across). */
 export function artilleryRange(level: number): number {
   return 170 * levelMobility(level);
 }

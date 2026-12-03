@@ -1,7 +1,7 @@
 import type { Rarity } from '../data/rarity';
 import { CLASSES, MAX_TIER, NATIONS, type Nation, type TankClass, type TankStats } from '../data/tanks';
 import {
-  SELL_SHARE, SLOTS, buildStats, itemKey, itemPrice, nextRarity, starterItems, tankPrice, uid, type Item, type Slot,
+  SELL_SHARE, SLOTS, bandIndex, bandStart, buildStats, itemKey, itemPrice, nextRarity, starterItems, tankPrice, uid, type Item, type Slot,
 } from '../data/items';
 
 export { uid };
@@ -82,7 +82,11 @@ export function loadProfile(): Profile {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const p = JSON.parse(raw) as Profile;
-      if (p && p.version === 2 && Array.isArray(p.tanks) && Array.isArray(p.garage)) return p;
+      if (p && p.version === 2 && Array.isArray(p.tanks) && Array.isArray(p.garage)) {
+        // Older saves stored exact item levels: move every item to its band.
+        for (const it of p.items) it.level = bandStart(it.level);
+        return p;
+      }
     }
   } catch {
     /* corrupted save: start fresh */
@@ -168,9 +172,9 @@ export function itemOwner(p: Profile, itemId: string): OwnedTank | undefined {
   return p.tanks.find((t) => Object.values(t.equipped).includes(itemId));
 }
 
-/** Items fit any class of their nation, but only at exactly the tank's level. */
+/** Items fit any class of their own nation (no other nation's items), in the same level band as the tank. */
 export function canEquip(t: OwnedTank, it: Item): boolean {
-  return it.nation === t.nation && it.level === t.level;
+  return it.nation === t.nation && bandIndex(it.level) === bandIndex(t.level);
 }
 
 export function equipItem(p: Profile, t: OwnedTank, it: Item): boolean {

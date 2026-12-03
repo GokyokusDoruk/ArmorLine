@@ -64,7 +64,7 @@ export function penRates(level: number, n = 4000, seed = 1): Record<Face | 'over
 
 describe('balance', () => {
   it('pen rates by direction stay in the agreed bands at every level', () => {
-    const all = [1, 10, 25, 50].map((level) => ({ level, p: penRates(level) }));
+    const all = [1, 10, 25, 26, 50, 75, 100].map((level) => ({ level, p: penRates(level) }));
     if ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BALANCE_LOG) for (const { level, p } of all) console.log(level, JSON.stringify(Object.fromEntries(Object.entries(p).map(([k, v]) => [k, Math.round(v * 1000) / 10]))));
     for (const { p } of all) {
       expect(p.front).toBeGreaterThan(0.6);

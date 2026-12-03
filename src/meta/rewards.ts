@@ -1,28 +1,36 @@
 import { rollRarity, type Rarity } from '../data/rarity';
-import { levelScale, type Nation, type TankClass } from '../data/tanks';
+import { NATIONS, levelScale, type Nation, type TankClass } from '../data/tanks';
 import { randomItem, type Item } from '../data/items';
 import { grantTank, type OwnedTank, type Profile } from './profile';
 
 /** Chance of a drop at the end of a match. At most 1 tank and 3 items per match. */
 export const DROP_CHANCE = {
-  tank: { win: 0.15, loss: 0.1 },
+  tank: { win: 0.25, loss: 0.2 },
   item: { win: 0.25, loss: 0.15 },
 };
 export const MAX_ITEM_DROPS = 3;
 
 /**
- * Score bonus on the item drop chance: +3% per 1000 points (at level 1; the step grows with the level like
- * damage does), up to +15%. A great match (5000+ points at level 1) adds the full +15%.
+ * Score bonus on the item drop chance: +10% per 1000 points (at level 1; the step grows with the level like
+ * damage does). The chance can go past 100%: every full 100% is one sure item, the rest is the chance of one more,
+ * up to 3 items. Rarity odds don't change.
  */
-export const SCORE_DROP_BONUS = { perStep: 0.03, step: 1000, max: 0.15 };
+export const SCORE_DROP_BONUS = { perStep: 0.1, step: 1000 };
 
 export function scoreDropBonus(score: number, level: number): number {
   const steps = Math.floor(score / (SCORE_DROP_BONUS.step * levelScale(level)));
-  return Math.min(SCORE_DROP_BONUS.max, Math.max(0, steps) * SCORE_DROP_BONUS.perStep);
+  return Math.max(0, steps) * SCORE_DROP_BONUS.perStep;
 }
 
+/** Expected items (0..3): base chance + score bonus. */
 export function itemDropChance(win: boolean, score: number, level: number): number {
-  return (win ? DROP_CHANCE.item.win : DROP_CHANCE.item.loss) + scoreDropBonus(score, level);
+  return Math.min(MAX_ITEM_DROPS, (win ? DROP_CHANCE.item.win : DROP_CHANCE.item.loss) + scoreDropBonus(score, level));
+}
+
+/** Items dropped for a chance: floor(chance) sure items + one more with the leftover chance, max 3. */
+export function rollItemCount(chance: number, rand: () => number): number {
+  const sure = Math.floor(chance);
+  return Math.min(MAX_ITEM_DROPS, sure + (rand() < chance - sure ? 1 : 0));
 }
 
 /**
@@ -90,7 +98,7 @@ export interface BattleReward {
   grantedTank?: OwnedTank;
 }
 
-/** Rolls the reward for the tank that was played. Drops are of that tank's nation and level. */
+/** Rolls the reward for the tank that was played: items at its level band (any nation), a tank of its kind. */
 export function rollRewards(
   m: MatchStats,
   played: { nation: Nation; cls: TankClass; level: number },
@@ -109,10 +117,11 @@ export function rollRewards(
     nation: played.nation,
     items: [],
   };
-  if (rand() < r.itemChance) {
-    const x = rand();
-    const count = x < 0.08 ? 3 : x < 0.3 ? 2 : 1;
-    for (let i = 0; i < Math.min(MAX_ITEM_DROPS, count); i++) r.items.push(randomItem(played.nation, played.level, rollRarity(rand), rand));
+  // Items come at the played tank's level band, from any nation.
+  const count = rollItemCount(r.itemChance, rand);
+  for (let i = 0; i < count; i++) {
+    const nation = NATIONS[Math.floor(rand() * NATIONS.length)];
+    r.items.push(randomItem(nation, played.level, rollRarity(rand), rand));
   }
   if (rand() < (m.win ? DROP_CHANCE.tank.win : DROP_CHANCE.tank.loss)) {
     r.tank = { nation: played.nation, cls: played.cls, level: played.level, rarity: rollRarity(rand) };

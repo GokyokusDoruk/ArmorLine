@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { RARITIES, rarityChances, rollRarity } from '../data/rarity';
 import { analyzeShot, effectiveArmor, penChance, resolveHit, ricochetChance } from '../game/armor';
 import { CLASSES, MAX_TIER, NATIONS, tankName } from '../data/tanks';
-import { buildStats, itemKey, starterItems, type Item } from '../data/items';
+import { bandLabel, bandStart, buildStats, itemKey, starterItems, type Item } from '../data/items';
 import {
   GARAGE_SIZE, canEquip, depotTanks, equipItem, grantTank, itemMergeGroups, looseItems, mergeItems, mergeTanks,
   newProfile, selectedTank, sellItem, sellTank, setGarageSlot, tankItems, tankMergeGroups, tankStats, unequipSlot,
   unlockCost, unlockNext, unlockedLevel,
 } from './profile';
-import { applyReward, itemDropChance, rollRewards, scoreDropBonus, scoreMatch, type MatchStats } from './rewards';
-import { buyOffer, mulberry32, shopOffers, SHOP_WINDOW_MS } from './shop';
+import { DROP_CHANCE, applyReward, itemDropChance, rollItemCount, rollRewards, scoreDropBonus, scoreMatch, type MatchStats } from './rewards';
+import { buyOffer, isEquippedCopy, mulberry32, shopOffers, SHOP_WINDOW_MS } from './shop';
 
 const gun = (over: Partial<Item>): Item => ({ id: 'g', slot: 'gun', nation: 'germany', level: 1, rarity: 'common', weight: 'medium', ammo: 'mid', clip: 0, ...over });
 
@@ -53,15 +53,16 @@ describe('armor', () => {
 });
 
 describe('tanks and items', () => {
-  it('5 nations × 5 classes × 50 levels, names change every 10 levels', () => {
-    expect(NATIONS.length * CLASSES.length * MAX_TIER).toBe(1250);
+  it('5 nations × 5 classes × 100 levels, names change every 10 levels', () => {
+    expect(NATIONS.length * CLASSES.length * MAX_TIER).toBe(2500);
+    expect(tankName('ussr', 'heavy', 100)).toBe('Medved Mk.X');
     expect(tankName('ussr', 'heavy', 1)).toBe('Medved Mk.I');
     expect(tankName('ussr', 'heavy', 11)).toBe('Medved Mk.II');
     expect(tankName('ussr', 'heavy', 50)).toBe('Medved Mk.V');
   });
   it('levels make the same build stronger', () => {
     const a = buildStats('usa', 'medium', 1, 'common', starterItems('usa', 1));
-    const b = buildStats('usa', 'medium', 30, 'common', starterItems('usa', 30));
+    const b = buildStats('usa', 'medium', 60, 'common', starterItems('usa', 60));
     expect(b.hp).toBeGreaterThan(a.hp * 2);
     expect(b.damage).toBeGreaterThan(a.damage * 2);
     expect(b.speed).toBeGreaterThan(a.speed);
@@ -131,7 +132,7 @@ describe('profile', () => {
     expect([g.weight, g.ammo, g.clip]).toEqual(['medium', 'mid', 0]);
     expect(depotTanks(p).length).toBe(20);
   });
-  it('items fit any class of their nation, only at the same level', () => {
+  it('items fit any class of their own nation, within the same 25-level band', () => {
     const p = newProfile();
     const ger = p.tanks.filter((t) => t.nation === 'germany');
     const heavy = ger.find((t) => t.cls === 'heavy')!;
@@ -139,8 +140,15 @@ describe('profile', () => {
     const it = tankItems(p, heavy).find((i) => i.slot === 'gun')!;
     expect(equipItem(p, light, it)).toBe(true);
     expect(heavy.equipped.gun).toBeUndefined();
-    expect(canEquip(light, { ...it, level: 2 })).toBe(false);
+    expect(canEquip({ ...light, level: 25 }, it)).toBe(true);
+    expect(canEquip({ ...light, level: 26 }, it)).toBe(false);
+    expect(canEquip(light, { ...it, level: 26 })).toBe(false);
     expect(canEquip(light, { ...it, nation: 'usa' })).toBe(false);
+    expect(canEquip({ ...light, nation: 'ussr' }, it)).toBe(false);
+    // Bands: 1–25, 26–50, 51–75, 76–100; items in a band are the same for every tank in it.
+    expect([1, 25, 26, 50, 51, 75, 76, 100].map(bandStart)).toEqual([1, 1, 26, 26, 51, 51, 76, 76]);
+    expect(bandLabel(60)).toBe('Sv.51–75');
+    expect(buildStats('germany', 'light', 3, 'common', [it]).damage / buildStats('germany', 'light', 3, 'common', []).damage).toBeCloseTo(1, 5);
     unequipSlot(light, 'gun');
     expect(looseItems(p).some((x) => x.id === it.id)).toBe(true);
     expect(tankStats(p, light).damage).toBeGreaterThan(0);
@@ -207,11 +215,15 @@ describe('rewards', () => {
     expect(win.xp).toBe(Math.round(win.score * 1.5));
     expect(loss.coins).toBe(Math.round(loss.score * 0.15));
   });
-  it('drops: at most 1 tank and 3 items, all of the played nation and level', () => {
+  it('drops: at most 1 tank and 3 items; items at the played band from any nation', () => {
     const played = { nation: 'france' as const, cls: 'light' as const, level: 7 };
-    const r = rollRewards({ ...base, win: true }, played, () => 0.01);
+    const r = rollRewards({ ...base, win: true, damage: 30000 }, played, () => 0.01);
     expect(r.items.length).toBe(3);
-    expect(r.items.every((i) => i.nation === 'france' && i.level === 7)).toBe(true);
+    expect(r.items.every((i) => i.level === 1)).toBe(true);
+    const rand = mulberry32(11);
+    const nations = new Set<string>();
+    for (let i = 0; i < 40; i++) for (const it of rollRewards({ ...base, win: true, damage: 30000 }, played, rand).items) nations.add(it.nation);
+    expect(nations.size).toBeGreaterThan(2);
     expect(r.tank).toMatchObject({ nation: 'france', cls: 'light', level: 7 });
     const p = newProfile();
     applyReward(p, r, 1000);
@@ -219,7 +231,7 @@ describe('rewards', () => {
     expect(r.grantedTank && depotTanks(p).includes(r.grantedTank)).toBe(true);
     // Loss chances are lower than win chances (zero-score match: no score bonus).
     const zero = { ...base, damage: 0, spotDamage: 0, kills: 0, assists: 0, survived: false, damageTaken: 1500 };
-    const lossNone = rollRewards(zero, played, () => 0.2);
+    const lossNone = rollRewards(zero, played, () => 0.21);
     expect(lossNone.items.length).toBe(0);
     expect(lossNone.tank).toBeUndefined();
   });
@@ -250,18 +262,32 @@ describe('shop', () => {
     expect(p.items.length).toBe(items + 1);
     expect(buyOffer(p, i, now)).toBe(false);
   });
+  it('never offers an exact copy of an equipped item', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const p = newProfile();
+      const offers = shopOffers(p, seed * SHOP_WINDOW_MS, mulberry32(seed));
+      for (const o of offers) if (o.item) expect(isEquippedCopy(p, o.item)).toBe(false);
+    }
+  });
 });
 
 describe('score drop bonus', () => {
-  it('+3% item chance per 1000 points (level-scaled), capped at +15%', () => {
+  it('+10% item chance per 1000 points (level-scaled); past 100% means more items, max 3', () => {
     expect(scoreDropBonus(999, 1)).toBe(0);
-    expect(scoreDropBonus(1000, 1)).toBeCloseTo(0.03);
-    expect(scoreDropBonus(3500, 1)).toBeCloseTo(0.09);
-    expect(scoreDropBonus(99999, 1)).toBeCloseTo(0.15);
+    expect(scoreDropBonus(1000, 1)).toBeCloseTo(0.1);
+    expect(scoreDropBonus(3500, 1)).toBeCloseTo(0.3);
     // Same score is worth less at a high level, where damage numbers are bigger.
     expect(scoreDropBonus(3000, 30)).toBeLessThan(scoreDropBonus(3000, 1));
-    expect(itemDropChance(true, 5000, 1)).toBeCloseTo(0.4);
+    expect(itemDropChance(true, 5000, 1)).toBeCloseTo(0.75);
     expect(itemDropChance(false, 0, 1)).toBeCloseTo(0.15);
+    expect(itemDropChance(true, 99999, 1)).toBe(3);
+    expect(rollItemCount(2.4, () => 0.3)).toBe(3);
+    expect(rollItemCount(2.4, () => 0.5)).toBe(2);
+    expect(rollItemCount(0.4, () => 0.5)).toBe(0);
+    expect(rollItemCount(3, () => 0)).toBe(3);
+  });
+  it('tank chance is +10%: 25% win, 20% loss', () => {
+    expect(DROP_CHANCE.tank).toEqual({ win: 0.25, loss: 0.2 });
   });
   it('a high score can drop items a low score would not', () => {
     const played = { nation: 'usa' as const, cls: 'medium' as const, level: 1 };
