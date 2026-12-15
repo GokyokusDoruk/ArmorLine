@@ -18,6 +18,8 @@ import type { TeamSize } from '../game/world';
 import { isMuted, setMuted, sfx, unlockAudio } from '../game/audio';
 import { GaragePreview } from './preview';
 import { loadTankModels } from '../game/models';
+import { loadPropSet } from '../game/propModels';
+import { THEMES, themeForSeed } from '../game/themes';
 import { applyModelDims } from '../game/tankModel';
 
 type Screen = 'garage' | 'battle';
@@ -58,6 +60,10 @@ function tankTitle(t: { nation: Nation; cls: TankClass; level: number }): string
 export class App {
   private profile: Profile;
   private screen: Screen = 'garage';
+  /** True while a battle's map models load, so a second tap can't start two battles. */
+  private starting = false;
+  /** Seed of the next battle's map; its theme is preloaded in the background. */
+  private nextSeed = App.pickSeed();
   private battle: Battle | null = null;
   private preview: GaragePreview;
   private clock = new THREE.Clock();
@@ -86,6 +92,7 @@ export class App {
       applyModelDims();
       this.preview.reset();
       this.showGarage();
+      this.prefetchMap();
     });
     renderer.setAnimationLoop(() => this.loop());
     if (import.meta.env.DEV) (window as unknown as { __app: App }).__app = this;
@@ -685,32 +692,65 @@ export class App {
 
   // ------------------------------------------------------------ battle
 
-  private startBattle(): void {
+  /** A map seed; in dev, `?seed=` fixes it and `?theme=0..3` searches for one with that theme. */
+  private static pickSeed(): number {
+    const q = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
+    const fixed = q?.get('seed');
+    let seed = fixed ? Number(fixed) : Math.floor(Math.random() * 1e9);
+    const want = q?.get('theme');
+    if (want != null) {
+      const theme = THEMES[Number(want)];
+      while (theme && themeForSeed(seed) !== theme) seed++;
+    }
+    return seed;
+  }
+
+  /** Loads the next map's models while the player is in the garage. */
+  private prefetchMap(): void {
+    const seed = this.nextSeed;
+    const go = () => void loadPropSet(themeForSeed(seed).props, 30000);
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => void };
+    if (w.requestIdleCallback) w.requestIdleCallback(go);
+    else setTimeout(go, 3000);
+  }
+
+  private async startBattle(): Promise<void> {
+    if (this.starting) return;
     unlockAudio();
     const p = this.profile;
     const t = selectedTank(p);
     if (!t || cooldownLeft(t) > 0) return;
-    this.playing = t;
-    this.closeModal();
-    this.ui.innerHTML = '';
-    this.screen = 'battle';
-    this.battle = new Battle(
-      this.renderer,
-      this.ui,
-      { spec: { nation: t.nation, cls: t.cls, rarity: t.rarity, level: t.level, stats: tankStats(p, t) }, name: 'Sen' },
-      { quality: this.quality, teamSize: this.teamSize },
-      (r) => this.finishBattle(r),
-      () =>
-        this.finishBattle(
-          { win: false, draw: false, damage: 0, kills: 0, assists: 0, survived: false, spotDamage: 0, damageTaken: 0, maxHp: 1, scoreboard: [], teamSize: this.teamSize },
-          true,
-        ),
-    );
-    this.resize();
+    this.starting = true;
+    try {
+      const seed = this.nextSeed;
+      this.nextSeed = App.pickSeed();
+      this.closeModal();
+      this.ui.innerHTML = '<div class="screen loading"><div class="logo">ARMOR<span>LINE</span></div><p class="sub">Harita yükleniyor…</p></div>';
+      const props = await loadPropSet(themeForSeed(seed).props);
+      this.playing = t;
+      this.ui.innerHTML = '';
+      this.screen = 'battle';
+      this.battle = new Battle(
+        this.renderer,
+        this.ui,
+        { spec: { nation: t.nation, cls: t.cls, rarity: t.rarity, level: t.level, stats: tankStats(p, t) }, name: 'Sen' },
+        { quality: this.quality, teamSize: this.teamSize, seed, props },
+        (r) => this.finishBattle(r),
+        () =>
+          this.finishBattle(
+            { win: false, draw: false, damage: 0, kills: 0, assists: 0, survived: false, spotDamage: 0, damageTaken: 0, maxHp: 1, scoreboard: [], teamSize: this.teamSize },
+            true,
+          ),
+      );
+      this.resize();
+    } finally {
+      this.starting = false;
+    }
   }
 
   private finishBattle(r: BattleResult, quit = false): void {
     this.battle = null;
+    this.prefetchMap();
     if (document.pointerLockElement) document.exitPointerLock();
     const t = this.playing ?? selectedTank(this.profile)!;
     this.playing = null;

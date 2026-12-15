@@ -11,6 +11,8 @@ import { Bot, type AiWorld } from './ai';
 import { analyzeShot, chanceColor, resolveHit } from './armor';
 import { OPTIC_ERROR } from '../data/items';
 import { sfx } from './audio';
+import type { LoadedPropSet } from './propModels';
+import { buildWorld, type WorldView } from './worldView';
 import { Fx } from './fx';
 import { Hud } from './hud';
 import type { ScoreRow } from './scoreboard';
@@ -18,7 +20,7 @@ export type { ScoreRow } from './scoreboard';
 import { Input } from './input';
 import { ENGINE_DAMAGE_CHANCE, FIRE_SECONDS, TRACK_STUN, Tank, WEAK_KEYS, ZONES, wrapAngle, type ArmorZone, type TankHit, type TankSpec, type WeakKey } from './tank';
 import { updateDivineTrim, updateTrackAnim } from './tankModel';
-import { ARENA_HALF, SPAWN_DEPTH, buildWorld, generateMap, heightAt, lineOfSight, raycastStatic, rectOverlap, type TeamSize } from './world';
+import { ARENA_HALF, SPAWN_DEPTH, generateMap, heightAt, lineOfSight, raycastStatic, rectOverlap, type TeamSize } from './world';
 
 /** Match length grows with the mode. */
 export const MATCH_SECONDS: Record<TeamSize, number> = { 4: 300, 8: 360, 12: 420 };
@@ -88,6 +90,10 @@ interface Shell {
 export interface BattleOptions {
   quality: 'high' | 'low';
   teamSize: TeamSize;
+  /** Map seed; picks layout and theme (see themeForSeed). */
+  seed: number;
+  /** The theme's loaded models, or null to draw plain boxes. */
+  props: LoadedPropSet | null;
 }
 
 const _v1 = new THREE.Vector3();
@@ -108,6 +114,7 @@ export class Battle implements AiWorld {
   private hud: Hud;
   private input: Input;
   private composer: EffectComposer | null = null;
+  private world: WorldView;
   private visibleUntil: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
   /** Per team: who spotted each enemy first in its current visible stretch (gets spot damage). */
   private spotter: [Map<number, Tank>, Map<number, Tank>] = [new Map(), new Map()];
@@ -149,8 +156,10 @@ export class Battle implements AiWorld {
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
     this.teamSize = opts.teamSize;
     this.timeLeft = MATCH_SECONDS[opts.teamSize];
-    generateMap(opts.teamSize);
-    buildWorld(this.scene);
+    generateMap(opts.teamSize, opts.seed);
+    this.world = buildWorld(this.scene, { quality: opts.quality, props: opts.props });
+    renderer.shadowMap.enabled = opts.quality === 'high';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.fx = new Fx(this.scene);
     this.hud = new Hud(uiRoot);
     const controls = document.createElement('div');
@@ -228,7 +237,7 @@ export class Battle implements AiWorld {
     if (opts.quality === 'high') {
       this.composer = new EffectComposer(renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.5, 0.82));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.45, 0.5, 0.92));
       this.composer.addPass(new OutputPass());
     }
     this.resize();
@@ -380,6 +389,7 @@ export class Battle implements AiWorld {
       }
     }
     this.updateCamera(dt);
+    this.world.followShadow(this.player.pos);
     this.updateHud(dtReal);
     this.render();
   }
