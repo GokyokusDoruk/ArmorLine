@@ -687,7 +687,7 @@ export class App {
       <p>Mermi zırhı delemezse hasar vermez. Ön zırhı delemeyen mermi seker. Yan zırh önün yaklaşık %55–60'ı, arka zırh en zayıf taraf: aynı seviyede önden atışların ~%70'i, yandan ~%95'i, arkadan neredeyse hepsi deler.</p>
       <p>Çarpışma (ram) hasarı ağırlık × hız² ile büyür: ağır ve hızlı tank hafif tanka büyük hasar verir, kendisi az hasar alır. Ön zırh tipi ram gücünü artırır.</p>
       <p>Yakıt deposunu (arka yanlar) delersen tank yanar. Taretin arkasındaki dolum bölmesini delersen rakibin dolum süresi iki katına çıkar. Paleti vurursan palet kopar.</p>`;
-    this.openModal('help', '❔ Nasıl oynanır', body + `<h3>Krediler</h3><p>Tank modelleri: Quaternius, "Animated Tank Pack" (CC0).</p>`);
+    this.openModal('help', '❔ Nasıl oynanır', body + `<h3>Krediler</h3><p>Tank modelleri: Quaternius, "Animated Tank Pack" (CC0).</p><p>Harita modelleri: Kenney — City Kit (Industrial), City Kit (Commercial), Nature Kit, Survival Kit (CC0).</p>`);
   }
 
   // ------------------------------------------------------------ battle

@@ -55,3 +55,4 @@ npm run build
 
 ## Krediler
 - Tank 3D modelleri: [Animated Tank Pack](https://poly.pizza/bundle/Animated-Tank-Pack-0tfvbeAJkU), Quaternius, CC0 (kamu malı). Dosyalar `src/assets/models/` altında; oyun bunları ülke renklerine boyar ve taret/topu ayrı döndürür. Yüklenemezlerse basit kutu tanklara geri döner.
+- Harita modelleri: Kenney — [City Kit (Industrial)](https://kenney.nl/assets/city-kit-industrial), [City Kit (Commercial)](https://kenney.nl/assets/city-kit-commercial), [Nature Kit](https://kenney.nl/assets/nature-kit), [Survival Kit](https://kenney.nl/assets/survival-kit), CC0. Seçilen dosyalar `src/assets/props/<tema>/` altında (dokular GLB içine gömülü); oyun bunları tema başına yükler, yüklenemezse düz kutulara döner.
