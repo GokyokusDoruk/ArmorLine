@@ -21,6 +21,14 @@ const gltfLoad: Loader = async (url) => (await new GLTFLoader().loadAsync(url)).
 const cache = new Map<PropSetKey, Promise<LoadedPropSet | null>>();
 
 function normalize(scene: THREE.Object3D): PropModel {
+  // Kenney's Nature Kit exports metallicFactor 1; with no environment map that renders black.
+  scene.traverse((o) => {
+    const mats = (o as THREE.Mesh).material;
+    for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.isMeshStandardMaterial) std.metalness = Math.min(std.metalness, 0.1);
+    }
+  });
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene);
   const size = box.getSize(new THREE.Vector3());

@@ -3,7 +3,7 @@
 Telefon öncelikli, tarayıcıda da oynanan 3D tank PvP oyunu. Vite + TypeScript + Three.js.
 
 ## Oynanış
-- Modlar: 4v4 (5 dk), 8v8 (6 dk), 12v12 (7 dk). Harita her maçta yeniden üretilir, modla birlikte büyür; 4 tema (Neon Şehir, Çöl Üssü, Zehirli Bölge, Buz Limanı).
+- Modlar: 4v4 (5 dk), 8v8 (6 dk), 12v12 (7 dk). Harita her maçta yeniden üretilir, modla birlikte büyür; 4 gündüz teması (Yıkık Şehir, Çöl Üssü, Sanayi Bölgesi, Kış Limanı); engeller Kenney CC0 modelleriyle giydirilir, modeller yüklenemezse düz kutular çizilir.
 - Rakip takımı yok et ya da süre bitince daha fazla canla kal. Savaşta 📋 (ya da Tab) ile oyun tablosu; maç sonunda da gösterilir.
 - Garajda 5 slot; savaşa seçili tankla girilir, savaşan tank 1 dakika dinlenir. Diğer tanklar Depo'da durur, satılabilir ve 5 aynı tank (ülke, sınıf, seviye, nadirlik) bir üst nadirliğe birleştirilebilir.
 - Teknoloji ağacı: her ülkenin 5 dalı (Süper Ağır, Ağır, Orta, Hafif, Topçu) × 100 seviye = 2500 tank. Yeni seviyeler o ülkenin XP kasasıyla açılır; seviye can, hasar, delme, zırh, hız ve görüşü büyütür. Model adı her 10 seviyede değişir (Mk.I–X).

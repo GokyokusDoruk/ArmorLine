@@ -30,6 +30,19 @@ describe('loadPropSet', () => {
     }
   });
 
+  it('fully metallic materials are made matte', async () => {
+    const metal = () => {
+      const g = fakeModel();
+      ((g.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).metalness = 1;
+      return Promise.resolve(g);
+    };
+    const set = await loadPropSet('ruins', 1000, metal, catalog);
+    set!.models.get('b.glb')!.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m) expect(m.metalness).toBeLessThanOrEqual(0.1);
+    });
+  });
+
   it('times out to null', async () => {
     const t0 = Date.now();
     const set = await loadPropSet('desert', 50, () => new Promise<THREE.Object3D>(() => {}), catalog);

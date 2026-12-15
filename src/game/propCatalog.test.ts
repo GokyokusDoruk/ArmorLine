@@ -1,16 +1,15 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PROP_SETS, PROP_URLS, type PropSetKey } from './propCatalog';
 
-const ROOT = path.resolve(__dirname, '../assets/props');
 const KEYS = Object.keys(PROP_SETS) as PropSetKey[];
 const ROLES = ['block', 'wall', 'low', 'decor', 'skyline'] as const;
+const dirOf = (k: PropSetKey) => new URL(`../assets/props/${k}/`, import.meta.url);
 
 describe('prop catalog', () => {
   it('every listed file exists', () => {
     for (const k of KEYS) for (const role of ROLES) for (const f of PROP_SETS[k][role]) {
-      expect(fs.existsSync(path.join(ROOT, k, f)), `${k}/${f}`).toBe(true);
+      expect(existsSync(new URL(f, dirOf(k))), `${k}/${f}`).toBe(true);
     }
   });
 
@@ -20,8 +19,8 @@ describe('prop catalog', () => {
 
   it('set fits budget', () => {
     for (const k of KEYS) {
-      const dir = path.join(ROOT, k);
-      const total = fs.readdirSync(dir).reduce((s, f) => s + fs.statSync(path.join(dir, f)).size, 0);
+      const total = readdirSync(dirOf(k)).reduce((s, f) => s + statSync(new URL(f, dirOf(k))).size, 0);
+      expect(total, k).toBeGreaterThan(0);
       expect(total, k).toBeLessThanOrEqual(1.5 * 1024 * 1024);
     }
   });

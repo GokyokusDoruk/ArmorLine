@@ -19,7 +19,7 @@ export interface PropSet {
 export const PROP_SETS: Record<PropSetKey, PropSet> = {
   ruins: {
     block: ['com-building-a.glb', 'com-building-c.glb', 'com-building-e.glb', 'com-building-g.glb'],
-    wall: ['sur-fence-fortified.glb', 'nat-fence_planks.glb'],
+    wall: ['sur-fence-fortified.glb', 'sur-structure-metal-wall.glb'],
     low: ['sur-box-large.glb', 'sur-barrel.glb', 'nat-rock_largeA.glb', 'ind-shipping-container-a.glb'],
     decor: ['nat-rock_smallA.glb', 'nat-stone_smallB.glb', 'sur-tree-log.glb', 'nat-plant_bushSmall.glb'],
     skyline: ['com-low-detail-building-a.glb', 'com-low-detail-building-wide-a.glb', 'com-building-skyscraper-a.glb'],
@@ -29,7 +29,7 @@ export const PROP_SETS: Record<PropSetKey, PropSet> = {
     wall: ['sur-fence-fortified.glb', 'sur-structure-metal-wall.glb'],
     low: ['sur-rock-sand-a.glb', 'sur-rock-sand-b.glb', 'sur-box-large.glb', 'ind-shipping-container-b.glb'],
     decor: ['sur-rock-sand-c.glb', 'nat-stone_smallFlatA.glb', 'nat-plant_flatShort.glb', 'sur-barrel.glb'],
-    skyline: ['nat-rock_tallA.glb', 'nat-cliff_block_rock.glb', 'ind-water-tower.glb'],
+    skyline: ['nat-rock_tallA.glb', 'nat-rock_tallB.glb', 'nat-rock_largeC.glb', 'ind-water-tower.glb'],
   },
   industrial: {
     block: ['ind-building-b.glb', 'ind-building-f.glb', 'ind-building-h.glb', 'ind-detail-tank-large.glb'],
@@ -40,7 +40,7 @@ export const PROP_SETS: Record<PropSetKey, PropSet> = {
   },
   winter: {
     block: ['ind-building-c.glb', 'com-building-b.glb', 'ind-building-e.glb'],
-    wall: ['nat-fence_planks.glb', 'sur-fence-fortified.glb'],
+    wall: ['sur-structure-metal-wall.glb', 'sur-fence-fortified.glb'],
     low: ['ind-shipping-container-a.glb', 'nat-rock_largeB.glb', 'sur-box-large.glb'],
     decor: ['nat-tree_pineSmallA.glb', 'nat-stone_smallC.glb', 'nat-tree_pineGroundA.glb', 'nat-log.glb'],
     skyline: ['nat-tree_pineTallA.glb', 'ind-chimney-large.glb', 'com-low-detail-building-b.glb'],
