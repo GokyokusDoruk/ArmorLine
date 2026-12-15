@@ -50,6 +50,32 @@ describe('loadPropSet', () => {
     expect(Date.now() - t0).toBeLessThan(200);
   });
 
+  it('a slow earlier load does not stretch a later timeout', async () => {
+    const never = () => new Promise<THREE.Object3D>(() => {});
+    void loadPropSet('winter', 30000, never, catalog); // e.g. the garage prefetch
+    const t0 = Date.now();
+    const set = await loadPropSet('winter', 50, never, catalog);
+    expect(set).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+
+  it('a load that outlives its timeout is kept for the next call', async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = async () => {
+      calls++;
+      await gate;
+      return fakeModel();
+    };
+    expect(await loadPropSet('desert', 20, slow, catalog)).toBeNull();
+    const callsAfterFirst = calls;
+    release();
+    const set = await loadPropSet('desert', 1000, slow, catalog);
+    expect(set).not.toBeNull();
+    expect(calls).toBe(callsAfterFirst);
+  });
+
   it('fails to null', async () => {
     const set = await loadPropSet('industrial', 1000, async () => Promise.reject(new Error('404')), catalog);
     expect(set).toBeNull();

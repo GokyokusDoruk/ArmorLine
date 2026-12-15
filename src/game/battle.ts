@@ -13,6 +13,7 @@ import { OPTIC_ERROR } from '../data/items';
 import { sfx } from './audio';
 import type { LoadedPropSet } from './propModels';
 import { buildWorld, type WorldView } from './worldView';
+import { disposeObject } from './dispose';
 import { Fx } from './fx';
 import { Hud } from './hud';
 import type { ScoreRow } from './scoreboard';
@@ -389,7 +390,6 @@ export class Battle implements AiWorld {
       }
     }
     this.updateCamera(dt);
-    this.world.followShadow(this.player.pos);
     this.updateHud(dtReal);
     this.render();
   }
@@ -959,6 +959,7 @@ export class Battle implements AiWorld {
       }
       focus = this.spectate;
     }
+    this.world.followShadow(focus.pos);
     const shakeAmt = this.shake * this.shake;
     this.shake = Math.max(0, this.shake - dt * 1.8);
     const jitter = () => (Math.random() - 0.5) * shakeAmt * 0.6;
@@ -1223,15 +1224,7 @@ export class Battle implements AiWorld {
     this.hud.dispose();
     this.fx.dispose();
     this.composer?.dispose();
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        m.geometry?.dispose();
-        const mat = m.material as THREE.Material | THREE.Material[];
-        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-        else mat?.dispose();
-      }
-    });
+    disposeObject(this.scene);
   }
 }
 

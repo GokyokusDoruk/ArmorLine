@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { markShared } from './dispose';
 import { PROP_SETS, PROP_URLS, type PropSet, type PropSetKey } from './propCatalog';
 import { fitScale, type PropPlacement } from './props';
 
@@ -18,13 +19,21 @@ type Loader = (url: string) => Promise<THREE.Object3D>;
 
 const gltfLoad: Loader = async (url) => (await new GLTFLoader().loadAsync(url)).scene;
 
-const cache = new Map<PropSetKey, Promise<LoadedPropSet | null>>();
+/**
+ * In-flight and finished loads per loader and theme. Each caller applies its own timeout, and a load
+ * that outlives one caller's timeout keeps going for the next. Failed loads are dropped so they retry.
+ */
+const cache = new Map<Loader, Map<PropSetKey, Promise<LoadedPropSet>>>();
 
 function normalize(scene: THREE.Object3D): PropModel {
   // Kenney's Nature Kit exports metallicFactor 1; with no environment map that renders black.
+  // Cached across battles, so Battle.dispose must not free them (see markShared).
   scene.traverse((o) => {
-    const mats = (o as THREE.Mesh).material;
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry) markShared(mesh.geometry);
+    const mats = mesh.material;
     for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
+      markShared(m);
       const std = m as THREE.MeshStandardMaterial;
       if (std.isMeshStandardMaterial) std.metalness = Math.min(std.metalness, 0.1);
     }
@@ -64,29 +73,31 @@ export function loadPropSet(
   loader: Loader = gltfLoad,
   catalog = { set: PROP_SETS[key], urls: PROP_URLS[key] },
 ): Promise<LoadedPropSet | null> {
-  const hit = cache.get(key);
-  if (hit && loader === gltfLoad) return hit;
-  const p = new Promise<LoadedPropSet | null>((resolve) => {
+  let byKey = cache.get(loader);
+  if (!byKey) cache.set(loader, (byKey = new Map()));
+  let load = byKey.get(key);
+  if (!load) {
+    load = loadAll(key, loader, catalog);
+    byKey.set(key, load);
+    load.catch((e) => {
+      byKey!.delete(key);
+      console.warn('Harita modelleri yüklenemedi:', e);
+    });
+  }
+  const pending = load;
+  return new Promise<LoadedPropSet | null>((resolve) => {
     const timer = setTimeout(() => resolve(null), timeoutMs);
-    loadAll(key, loader, catalog).then(
+    pending.then(
       (s) => {
         clearTimeout(timer);
         resolve(s);
       },
-      (e) => {
+      () => {
         clearTimeout(timer);
-        console.warn('Harita modelleri yüklenemedi:', e);
         resolve(null);
       },
     );
   });
-  if (loader === gltfLoad) {
-    cache.set(key, p);
-    void p.then((s) => {
-      if (!s) cache.delete(key);
-    });
-  }
-  return p;
 }
 
 const _m = new THREE.Matrix4();

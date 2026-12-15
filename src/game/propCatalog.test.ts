@@ -25,6 +25,21 @@ describe('prop catalog', () => {
     }
   });
 
+  it('solid cover uses only box-like models', () => {
+    // Round or irregular shapes leave empty corners in their collision box: shells would hit thin air.
+    const notBoxy = /barrel|tank|rock|stone|log|tree|plant|bush/i;
+    for (const k of KEYS) for (const role of ['block', 'wall', 'low'] as const) for (const f of PROP_SETS[k][role]) {
+      expect(notBoxy.test(f), `${k}.${role}: ${f}`).toBe(false);
+    }
+  });
+
+  it('no unused files in a set folder', () => {
+    for (const k of KEYS) {
+      const used = new Set(ROLES.flatMap((r) => PROP_SETS[k][r]));
+      for (const f of readdirSync(dirOf(k))) expect(used.has(f), `${k}/${f}`).toBe(true);
+    }
+  });
+
   it('PROP_URLS covers every listed file', () => {
     for (const k of KEYS) for (const role of ROLES) for (const f of PROP_SETS[k][role]) expect(PROP_URLS[k][f], `${k}/${f}`).toBeTruthy();
   });
