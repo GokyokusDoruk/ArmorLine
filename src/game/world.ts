@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { THEMES, themeForSeed, type MapTheme } from './themes';
+
+export type { MapTheme } from './themes';
 
 /** Half the arena's side length; changes with the game mode (see generateMap). */
 export let ARENA_HALF = 100;
@@ -11,23 +14,6 @@ export interface MapInfo {
   seed: number;
   theme: MapTheme;
 }
-
-export interface MapTheme {
-  name: string;
-  ground: string;
-  grid: string;
-  neon: number;
-  neon2: number;
-  fog: number;
-  sky: number;
-}
-
-const THEMES: MapTheme[] = [
-  { name: 'Neon Şehir', ground: '#26324e', grid: 'rgba(60,140,255,', neon: 0x33aaff, neon2: 0xff3d7f, fog: 0x0a1024, sky: 0x070b18 },
-  { name: 'Çöl Üssü', ground: '#4a3a2a', grid: 'rgba(255,170,60,', neon: 0xffa23a, neon2: 0x33d6ff, fog: 0x1c120a, sky: 0x120b07 },
-  { name: 'Zehirli Bölge', ground: '#243a2c', grid: 'rgba(90,255,140,', neon: 0x5dff8a, neon2: 0xd24bff, fog: 0x08160d, sky: 0x050d08 },
-  { name: 'Buz Limanı', ground: '#2c3e4e', grid: 'rgba(180,230,255,', neon: 0xbfeaff, neon2: 0x3a8bff, fog: 0x0d1820, sky: 0x08101a },
-];
 
 /** Arena half-size per team size: bigger battles get bigger maps. */
 export const MODE_HALF: Record<TeamSize, number> = { 4: 85, 8: 120, 12: 150 };
@@ -99,7 +85,7 @@ function makeObstacle(d: Def): Obstacle {
 
 export const OBSTACLES: Obstacle[] = [];
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -122,7 +108,8 @@ export function generateMap(teamSize: TeamSize, seed = Math.floor(Math.random() 
   const half = MODE_HALF[teamSize];
   ARENA_HALF = half;
   const area = (half / 100) ** 2;
-  const theme = THEMES[Math.floor(r() * THEMES.length)];
+  r(); // former theme draw: kept so the layout for a seed stays the same
+  const theme = themeForSeed(seed);
 
   HILLS.length = 0;
   HILLS.push({ x: 0, z: 0, r: 14 + r() * 8, h: 2 + r() * 3 });
@@ -333,138 +320,6 @@ export function blockedAt(x: number, z: number, r: number): boolean {
     if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return true;
   }
   return false;
-}
-
-// ---------------------------------------------------------------- visuals
-
-function gridTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#26324e';
-  g.fillRect(0, 0, 256, 256);
-  // subtle noise
-  for (let i = 0; i < 1400; i++) {
-    const v = 20 + Math.random() * 18;
-    g.fillStyle = `rgba(${v},${v + 8},${v + 22},0.5)`;
-    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  g.strokeStyle = MAP.theme.grid + '0.35)';
-  g.lineWidth = 2;
-  g.strokeRect(1, 1, 254, 254);
-  g.strokeStyle = MAP.theme.grid + '0.12)';
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(128, 0);
-  g.lineTo(128, 256);
-  g.moveTo(0, 128);
-  g.lineTo(256, 128);
-  g.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(Math.round(ARENA_HALF / 4), Math.round(ARENA_HALF / 4));
-  t.anisotropy = 4;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function windowTexture(seed: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#0b1220';
-  g.fillRect(0, 0, 64, 128);
-  let s = seed;
-  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let y = 4; y < 128; y += 8) {
-    for (let x = 4; x < 64; x += 8) {
-      if (rnd() < 0.45) {
-        const warm = rnd() < 0.5;
-        g.fillStyle = warm ? 'rgba(255,190,90,0.9)' : 'rgba(80,200,255,0.9)';
-        g.fillRect(x, y, 4, 4);
-      }
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-export function buildWorld(scene: THREE.Scene): void {
-  scene.background = new THREE.Color(MAP.theme.sky);
-  scene.fog = new THREE.Fog(MAP.theme.fog, ARENA_HALF * 0.9, ARENA_HALF * 2.6);
-
-  const hemi = new THREE.HemisphereLight(0xa8c4ff, 0x3a3040, 2.2);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xdfe9ff, 2.6);
-  sun.position.set(-60, 120, -40);
-  scene.add(sun);
-
-  // Terrain
-  const size = ARENA_HALF * 2 + 60;
-  const geo = new THREE.PlaneGeometry(size, size, Math.round(size / 2.4), Math.round(size / 2.4));
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
-  }
-  geo.computeVertexNormals();
-  const ground = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ map: gridTexture(), roughness: 0.9, metalness: 0 }),
-  );
-  scene.add(ground);
-
-  // Obstacles
-  const blockMat = new THREE.MeshStandardMaterial({ color: 0x3a4560, roughness: 0.75, metalness: 0.1 });
-  const lowMat = new THREE.MeshStandardMaterial({ color: 0x76604a, roughness: 0.85, metalness: 0.05 });
-  const neon = new THREE.MeshBasicMaterial({ color: MAP.theme.neon });
-  const neonPink = new THREE.MeshBasicMaterial({ color: MAP.theme.neon2 });
-  OBSTACLES.forEach((o, i) => {
-    const w = o.maxX - o.minX;
-    const d = o.maxZ - o.minZ;
-    const h = o.maxY - o.minY;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), o.kind === 'low' ? lowMat : blockMat);
-    m.position.set((o.minX + o.maxX) / 2, (o.minY + o.maxY) / 2, (o.minZ + o.maxZ) / 2);
-    scene.add(m);
-    // Neon trim on top edge
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.18, d + 0.1), i % 3 === 0 ? neonPink : neon);
-    trim.position.set(m.position.x, o.maxY - 0.15, m.position.z);
-    scene.add(trim);
-  });
-
-  // Boundary walls with neon strip
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a3552, roughness: 0.6, metalness: 0.1 });
-  const stripMat = new THREE.MeshBasicMaterial({ color: MAP.theme.neon });
-  for (let i = 0; i < 4; i++) {
-    const horiz = i < 2;
-    const s = i % 2 === 0 ? -1 : 1;
-    const len = ARENA_HALF * 2 + 4;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len : 2, 7, horiz ? 2 : len), wallMat);
-    wall.position.set(horiz ? 0 : s * (ARENA_HALF + 1), 2.5, horiz ? s * (ARENA_HALF + 1) : 0);
-    scene.add(wall);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len : 2.2, 0.5, horiz ? 2.2 : len), stripMat);
-    strip.position.set(wall.position.x, 5.2, wall.position.z);
-    scene.add(strip);
-  }
-
-  // City skyline outside the arena
-  const towerGeo = new THREE.BoxGeometry(1, 1, 1);
-  for (let i = 0; i < 70; i++) {
-    const ang = (i / 70) * Math.PI * 2 + Math.random() * 0.05;
-    const dist = ARENA_HALF * 1.5 + Math.random() * 70;
-    const w = 10 + Math.random() * 16;
-    const h = 25 + Math.random() * 80;
-    const tex = windowTexture(i * 977 + 13);
-    tex.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(h / 16)));
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0x9fb6ff });
-    const t = new THREE.Mesh(towerGeo, mat);
-    t.scale.set(w, h, w);
-    t.position.set(Math.cos(ang) * dist, h / 2 - 4, Math.sin(ang) * dist);
-    scene.add(t);
-  }
 }
 
 // ---------------------------------------------------------------- oriented boxes (2D, top-down)
