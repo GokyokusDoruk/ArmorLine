@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { THEMES, themeForSeed, type MapTheme } from './themes';
+
+export type { MapTheme } from './themes';
 
 /** Half the arena's side length; changes with the game mode (see generateMap). */
 export let ARENA_HALF = 100;
@@ -11,23 +14,6 @@ export interface MapInfo {
   seed: number;
   theme: MapTheme;
 }
-
-export interface MapTheme {
-  name: string;
-  ground: string;
-  grid: string;
-  neon: number;
-  neon2: number;
-  fog: number;
-  sky: number;
-}
-
-const THEMES: MapTheme[] = [
-  { name: 'Neon Şehir', ground: '#26324e', grid: 'rgba(60,140,255,', neon: 0x33aaff, neon2: 0xff3d7f, fog: 0x0a1024, sky: 0x070b18 },
-  { name: 'Çöl Üssü', ground: '#4a3a2a', grid: 'rgba(255,170,60,', neon: 0xffa23a, neon2: 0x33d6ff, fog: 0x1c120a, sky: 0x120b07 },
-  { name: 'Zehirli Bölge', ground: '#243a2c', grid: 'rgba(90,255,140,', neon: 0x5dff8a, neon2: 0xd24bff, fog: 0x08160d, sky: 0x050d08 },
-  { name: 'Buz Limanı', ground: '#2c3e4e', grid: 'rgba(180,230,255,', neon: 0xbfeaff, neon2: 0x3a8bff, fog: 0x0d1820, sky: 0x08101a },
-];
 
 /** Arena half-size per team size: bigger battles get bigger maps. */
 export const MODE_HALF: Record<TeamSize, number> = { 4: 85, 8: 120, 12: 150 };
@@ -122,7 +108,8 @@ export function generateMap(teamSize: TeamSize, seed = Math.floor(Math.random() 
   const half = MODE_HALF[teamSize];
   ARENA_HALF = half;
   const area = (half / 100) ** 2;
-  const theme = THEMES[Math.floor(r() * THEMES.length)];
+  r(); // former theme draw: kept so the layout for a seed stays the same
+  const theme = themeForSeed(seed);
 
   HILLS.length = 0;
   HILLS.push({ x: 0, z: 0, r: 14 + r() * 8, h: 2 + r() * 3 });
@@ -349,10 +336,10 @@ function gridTexture(): THREE.CanvasTexture {
     g.fillStyle = `rgba(${v},${v + 8},${v + 22},0.5)`;
     g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
-  g.strokeStyle = MAP.theme.grid + '0.35)';
+  g.strokeStyle = 'rgba(60,140,255,' + '0.35)';
   g.lineWidth = 2;
   g.strokeRect(1, 1, 254, 254);
-  g.strokeStyle = MAP.theme.grid + '0.12)';
+  g.strokeStyle = 'rgba(60,140,255,' + '0.12)';
   g.lineWidth = 1;
   g.beginPath();
   g.moveTo(128, 0);
@@ -420,8 +407,8 @@ export function buildWorld(scene: THREE.Scene): void {
   // Obstacles
   const blockMat = new THREE.MeshStandardMaterial({ color: 0x3a4560, roughness: 0.75, metalness: 0.1 });
   const lowMat = new THREE.MeshStandardMaterial({ color: 0x76604a, roughness: 0.85, metalness: 0.05 });
-  const neon = new THREE.MeshBasicMaterial({ color: MAP.theme.neon });
-  const neonPink = new THREE.MeshBasicMaterial({ color: MAP.theme.neon2 });
+  const neon = new THREE.MeshBasicMaterial({ color: 0x33aaff });
+  const neonPink = new THREE.MeshBasicMaterial({ color: 0xff3d7f });
   OBSTACLES.forEach((o, i) => {
     const w = o.maxX - o.minX;
     const d = o.maxZ - o.minZ;
@@ -437,7 +424,7 @@ export function buildWorld(scene: THREE.Scene): void {
 
   // Boundary walls with neon strip
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a3552, roughness: 0.6, metalness: 0.1 });
-  const stripMat = new THREE.MeshBasicMaterial({ color: MAP.theme.neon });
+  const stripMat = new THREE.MeshBasicMaterial({ color: 0x33aaff });
   for (let i = 0; i < 4; i++) {
     const horiz = i < 2;
     const s = i % 2 === 0 ? -1 : 1;
